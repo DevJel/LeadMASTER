@@ -60,7 +60,7 @@ jobs:
           ISSUE_TITLE: ${{ github.event.issue.title }}
           ISSUE_BODY: ${{ github.event.issue.body }}
           SEND_SAMPLE: ${{ inputs.send_sample }}
-          WORKER_URL: https://leadmaster.jelvan.space/api/auto-heal/trigger
+          WORKER_URL: https://leadmaster.jelvan.pro/api/auto-heal/trigger
         run: |
           node --input-type=module <<'NODE'
           import { readFileSync } from "node:fs";
