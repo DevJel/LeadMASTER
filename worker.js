@@ -102,7 +102,7 @@ async function verifyLoginTurnstile(token, env, action) {
   return verifyTurnstile({
     token,
     secret: env.TURNSTILE_SECRET,
-    expectedHostname: [...new Set([HOSTNAME, env.APP_HOSTNAME || HOSTNAME, "leadmaster.jelvan.space"])],
+    expectedHostname: HOSTNAME,
     expectedAction: action
   });
 }
@@ -658,7 +658,7 @@ async function adminSendRoute(request,env,session){
 }
 
 function reporterEnvironment(env, ctx) {
-  const base = String(env.REPORTER_APP_URL || "https://leadmaster.jelvan.space");
+  const base = String(env.REPORTER_APP_URL || "https://leadmaster.jelvan.pro");
   return {
     ...env,
     AUTH_DB: env.AUTH_DB,
