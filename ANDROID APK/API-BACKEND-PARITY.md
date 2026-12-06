@@ -7,7 +7,7 @@ The Android application is the official native shell for the same LeadMASTER pro
 This is intentional: the Android APK must not fork the backend, create a second account-data store, keep separate copies of mailbox state, or implement weaker client-side authorization. A feature is available in Android only when the shared production-backed workspace supports it.
 
 - Android package: `pro.leadmaster.app`
-- Production workspace origin: `https://leadmaster.jelvan.space`
+- Production workspace origin: `https://leadmaster.jelvan.pro`
 - Entry route: `/login.html`
 - Native shell: Kotlin + Jetpack Compose
 - Shared dashboard: React application rendered inside a hardened Android WebView
