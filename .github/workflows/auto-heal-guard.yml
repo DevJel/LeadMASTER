@@ -85,7 +85,7 @@ jobs:
         env:
           PR_NUMBER: ${{ github.event.pull_request.number }}
           HEAD_REF: ${{ github.head_ref }}
-          WORKER_URL: https://leadmaster.jelvan.space/api/auto-heal/trigger
+          WORKER_URL: https://leadmaster.jelvan.pro/api/auto-heal/trigger
         run: |
           set -euo pipefail
           ERROR_HASH="${HEAD_REF#fix/auto-heal-}"
