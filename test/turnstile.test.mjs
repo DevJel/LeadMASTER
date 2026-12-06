@@ -8,10 +8,9 @@ test('rejects hostname, action and unsuccessful challenge',async()=>{for (const 
 test('fails closed when validation or secrets fail',async()=>{assert.equal(await verifyTurnstile({...base,fetcher:async()=>{throw Error('offline');}}),false);assert.equal(await verifyTurnstile({...base,secret:{get:async()=>{throw Error('unavailable');}}}),false);assert.equal(await verifyTurnstile({...base,fetcher:async()=>({ok:false})}),false);});
 test('rejects missing and oversized tokens before network',async()=>{let calls=0;const fetcher=async()=>{calls++;};for (const token of ['', 'x'.repeat(2049)]) assert.equal(await verifyTurnstile({...base,token,fetcher}),false);assert.equal(calls,0);});
 
-test('accepts either explicitly allowed LeadMASTER hostname',async()=>{
- const allowed=['leadmaster.jelvan.pro','leadmaster.jelvan.space'];
- for(const hostname of allowed){
-  assert.equal(await verifyTurnstile({...base,expectedHostname:allowed,fetcher:response({success:true,hostname,action:'login'})}),true);
- }
+test('accepts only the canonical LeadMASTER production hostname',async()=>{
+ const allowed='leadmaster.jelvan.pro';
+ assert.equal(await verifyTurnstile({...base,expectedHostname:allowed,fetcher:response({success:true,hostname:allowed,action:'login'})}),true);
+ assert.equal(await verifyTurnstile({...base,expectedHostname:allowed,fetcher:response({success:true,hostname:'leadmaster.jelvan.space',action:'login'})}),false);
  assert.equal(await verifyTurnstile({...base,expectedHostname:allowed,fetcher:response({success:true,hostname:'attacker.example',action:'login'})}),false);
 });
