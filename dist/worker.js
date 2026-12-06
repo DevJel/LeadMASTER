@@ -45903,7 +45903,7 @@ async function verifyLoginTurnstile(token2, env, action) {
   return verifyTurnstile({
     token: token2,
     secret: env.TURNSTILE_SECRET,
-    expectedHostname: [.../* @__PURE__ */ new Set([HOSTNAME, env.APP_HOSTNAME || HOSTNAME, "leadmaster.jelvan.space"])],
+    expectedHostname: HOSTNAME,
     expectedAction: action
   });
 }
@@ -46551,7 +46551,7 @@ async function adminSendRoute(request, env, session) {
   return json10({ batch_id: batchId, queued: ids.length, skipped: recipients.length - ids.length, status: "queued", message: "Your messages are queued. Queue acceptance does not mean delivery." }, 202);
 }
 function reporterEnvironment(env, ctx) {
-  const base = String(env.REPORTER_APP_URL || "https://leadmaster.jelvan.space");
+  const base = String(env.REPORTER_APP_URL || "https://leadmaster.jelvan.pro");
   return {
     ...env,
     AUTH_DB: env.AUTH_DB,
