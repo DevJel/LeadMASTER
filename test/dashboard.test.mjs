@@ -77,6 +77,6 @@ test('Android companion keeps the authenticated responsive dashboard as its sing
  ]);
  assert.ok(activity.includes('WorkspaceWebView'));
  assert.ok(activity.includes('CookieManager.getInstance().flush()'));
- assert.ok(workspace.includes('APP_HOST = "leadmaster.jelvan.space"'));
+ assert.ok(workspace.includes('APP_HOST = "leadmaster.jelvan.pro"'));
  assert.ok(gradle.includes('minSdk = 26'));
 });
