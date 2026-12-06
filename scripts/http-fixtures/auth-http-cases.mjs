@@ -40,7 +40,7 @@ test('administrator login attempts are rate-limited after a valid Turnstile chal
  const {env,sql}=setup();
  const originalFetch=globalThis.fetch;
  globalThis.fetch=async url=>String(url).includes('challenges.cloudflare.com/turnstile/v0/siteverify')
-  ?Response.json({success:true,hostname:'leadmaster.jelvan.space',action:'login'})
+  ?Response.json({success:true,hostname:'leadmaster.jelvan.pro',action:'login'})
   :new Response('SYNTHETIC UPSTREAM',{status:404});
  try{
   for(let i=0;i<20;i++){
@@ -95,7 +95,7 @@ test('a generated verification code is identical in delivery and accepted by the
  const core=new EmailDispatchCore({storage:new Storage(),send:async job=>{delivered.push(job);return {status:'accepted'}}});
  env.EMAIL_COORDINATOR={idFromName:()=> 'synthetic',get:()=>({fetch:async(_url,init)=>{try{return Response.json(await core.dispatch(JSON.parse(init.body)))}catch{return Response.json({status:'invalid_request'},{status:400})}}})};
  // This synthetic fixture does not contact, open, or solve a real human challenge.
- globalThis.fetch=async url=>String(url)==='https://challenges.cloudflare.com/turnstile/v0/siteverify'?Response.json({success:true,hostname:'leadmaster.jelvan.space',action:'login'}):new Response('SYNTHETIC UPSTREAM',{status:404});
+ globalThis.fetch=async url=>String(url)==='https://challenges.cloudflare.com/turnstile/v0/siteverify'?Response.json({success:true,hostname:'leadmaster.jelvan.pro',action:'login'}):new Response('SYNTHETIC UPSTREAM',{status:404});
  try{
   const start=await call(env,'/api/auth/login',{method:'POST',body:{identity:email,password:'synthetic',turnstileToken:'synthetic'}});
   assert.equal(start.status,200);assert.equal((await start.json()).next,'verify_email');assert.equal(delivered.length,1);
