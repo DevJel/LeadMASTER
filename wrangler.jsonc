@@ -17,7 +17,7 @@
     "SES_MAX_MESSAGES_PER_SECOND": "10",
     "SES_MAX_MESSAGES_PER_DAY": "50000",
     "APP_HOSTNAME": "leadmaster.jelvan.pro",
-    "REPORTER_APP_URL": "https://leadmaster.jelvan.space",
+    "REPORTER_APP_URL": "https://leadmaster.jelvan.pro",
     "REPORTER_GITHUB_REPOSITORY": "DevJel/LeadMASTER",
     "REPORTER_CF_ACCOUNT_ID": "967aa086112f862ba9f50ccf7aa09246",
     "REPORTER_TIME_ZONE": "Asia/Kuala_Lumpur",
