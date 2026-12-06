@@ -62,7 +62,7 @@ function createEnv(options = {}) {
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async input => {
     const url = new URL(String(input));
-    if (url.hostname === "leadmaster.jelvan.space") {
+    if (url.hostname === "leadmaster.jelvan.pro") {
       if (url.pathname === "/" || url.pathname === "/login.html") return new Response("ok", { status: 200 });
       const count = (calls.get(url.pathname) || 0) + 1;
       calls.set(url.pathname, count);
@@ -89,7 +89,7 @@ function createEnv(options = {}) {
   const env = {
     AUTH_DB: db,
     ADMIN_EMAIL: options.adminEmail === undefined ? "admin@example.com" : options.adminEmail,
-    REPORTER_APP_URL: "https://leadmaster.jelvan.space",
+    REPORTER_APP_URL: "https://leadmaster.jelvan.pro",
     REPORTER_GITHUB_REPOSITORY: "DevJel/LeadMASTER",
     REPORTER_TIME_ZONE: "Asia/Kuala_Lumpur",
     EMAIL_COORDINATOR: {
