@@ -722,7 +722,7 @@ export default function App(){
     const allowed=/\.(csv|txt|md|markdown|tsv|json|html?|eml|log|vcf)$/i;
     if(!allowed.test(file.name)){setStatus('Unsupported file. Choose CSV, TXT, MD, TSV, JSON, HTML, EML, LOG or VCF.');return;}
     if(file.size>1024*1024){setStatus('File is too large. Keep recipient import files under 1 MB.');return;}
-    try{const content=await file.text();setRecipientFileName(file.name);setRecipientPaste(content);importRecipientText(content,file.name);}
+    try{const content=await file.text();setRecipientFileName(file.name);setRecipientPaste('');importRecipientText(content,file.name);}
     catch{setStatus('The selected file could not be read. Try exporting it as UTF-8 CSV or TXT.');}
   }
   function removeChip(idx:number){ const chips=compose.to.split(',').map(s=>s.trim()).filter(Boolean); chips.splice(idx,1); setCompose(prev=>({...prev, to: chips.join(', ')})); }
