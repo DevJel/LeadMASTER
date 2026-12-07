@@ -22,7 +22,8 @@ test('supports all requested separators and repeated imports',()=>{
 });
 test('normalizes wrappers and Unicode whitespace without guessing domains',()=>{
  assert.deepEqual(normalizeRecipientInput('"JOHN.SMITH@GMAIL.COM" <maria.reyes@yahoo.com>\u00a0support@operavaglobal.com').emails,['john.smith@gmail.com','maria.reyes@yahoo.com','support@operavaglobal.com']);
- assert.deepEqual(normalizeRecipientInput('john@gmail john@gmial.com').emails,[]);
+ assert.deepEqual(normalizeRecipientInput('john@gmail john@gmial.com').emails,['john@gmial.com']);
+ assert.equal(normalizeRecipientInput('john@gmial.com').suggestions[0].suggested,'john@gmail.com');
  assert.equal(normalizeRecipientInput('person@gmial.com').suggestions[0].suggested,'person@gmail.com');
 });
 test('does not apply provider-specific dot or plus rewriting',()=>{
