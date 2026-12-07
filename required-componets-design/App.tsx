@@ -778,6 +778,7 @@ export default function App(){
         body:JSON.stringify({messages:[{role:'user',content:'This is a recipient-list-only review. Do not use mailbox tools or access inbox messages. Review the following already-normalized recipient list for formatting risks, suspicious domains and possible duplicates. Do not invent, rewrite or recommend a replacement address. Do not claim mailbox existence, ownership or delivery is verified. Return a concise checklist only. Recipients: '+recipients.join(', ')}]})
       });
       const result=await response.json().catch(()=>({}));
+      if(recipientAiRequestRef.current!==controller)return;
       if(!response.ok){
         const serverMessage=typeof result?.error==='string'?result.error:'';
         if(response.status===401)throw new Error('Your LeadMASTER session has expired. Sign in again, then retry the AI check.');
@@ -791,6 +792,7 @@ export default function App(){
       }
       setRecipientAiMessage(result.reply.trim());
     }catch(error){
+      if(recipientAiRequestRef.current!==controller)return;
       if(timedOut){
         setRecipientAiMessage('AI check timed out after 30 seconds. Your recipient list is unchanged; please try again.');
       }else if(error instanceof Error&&error.name==='AbortError'){
