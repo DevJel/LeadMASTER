@@ -1,3 +1,10 @@
+## 2026-12-07 — Recipient file import in composer (source change; release verification pending)
+
+- Added file import alongside paste in Compose: CSV, TXT, Markdown/MD, TSV, JSON, HTML, EML, LOG and VCF, up to 1 MB per file.
+- Automatically extracts email addresses from common text/document formats, normalizes case/whitespace, deduplicates and reports invalid addresses before send.
+- Preserves the 100 detected-entry import cap and 100 unique To-recipient cap. Invalid or uncertain addresses are not guessed; server-side validation, suppression and queue protections remain authoritative.
+- Added regression coverage for Markdown mailto links, HTML anchors, CSV/TSV, JSON, EML and malformed addresses. Production rollout awaits generated bundle, CI and live deployment verification.
+
 ## 2026-12-07 — Bulk recipient cleanup in composer (source change; release verification pending)
 
 - Added a paste area to the existing Compose tab for up to 100 email entries from CSV or plain text.
