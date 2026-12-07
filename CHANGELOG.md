@@ -1,3 +1,11 @@
+## 2026-12-07 — Bulk recipient cleanup in composer (source change; release verification pending)
+
+- Added a paste area to the existing Compose tab for up to 100 email entries from CSV or plain text.
+- Normalize safe formatting (trim whitespace and lowercase addresses), deduplicate recipients, and show valid, duplicate and invalid counts before sending.
+- Invalid or uncertain addresses are excluded from bulk import and displayed for review; they are never guessed or silently changed into a different mailbox. Invalid To entries block send until reviewed.
+- Keep the existing authenticated `/api/admin/send` queue and server-side validation/suppression checks. This is a recipient-list convenience, not a mailbox-existence verifier or delivery guarantee.
+- Added parser regression tests. CI, generated dashboard assets, authenticated browser checks and production deployment remain pending.
+
 ## 2026-11-17 — Turso-safe dashboard refresh (feature branch)
 
 - Make each user-triggered workspace refresh a single bounded request cycle; remove automatic retry loops that could repeat the full Turso-backed snapshot.
