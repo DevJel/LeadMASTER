@@ -8,6 +8,7 @@ import { GravatarAvatar } from '../src/dashboard-tsx/GravatarAvatar';
 import { AssistantAgent, type AssistantPreparedEmail } from '../src/dashboard-tsx/AssistantAgent';
 import { createMailSoundPlayer, createMailSoundTracker } from './mail-sounds.mjs';
 import { mapLeadMasterError } from '../src/leadmaster-error-mapper.mjs';
+import { normalizeRecipientInput } from '../src/recipient-import.mjs';
 
 type Folder = 'inbox' | 'sent' | 'drafts';
 type View = 'compose' | 'inbox' | 'sent' | 'outbox' | 'deleted' | 'assistant' | 'automation' | 'templates' | 'scheduled' | 'settings' | 'unavailable';
@@ -308,6 +309,8 @@ export default function App(){
   const [showNoteForm, setShowNoteForm] = useState(false);
   const [noteForm, setNoteForm] = useState({id:'', title:'', body:'', pinned:false});
   const [newChip, setNewChip] = useState('');
+  const [recipientPaste,setRecipientPaste] = useState('');
+  const [recipientReport,setRecipientReport] = useState<{emails:string[];invalid:string[];duplicates:string[];total:number}|null>(null);
   const [linkUrl, setLinkUrl] = useState('');
   const [showLinkInput, setShowLinkInput] = useState(false);
   const [templatePick, setTemplatePick] = useState('');
@@ -587,6 +590,13 @@ export default function App(){
 
   async function createRow(row:any){ return api("records.create", {collection:'leadmaster_messages', value:row, idempotency_key: row._key}); }
   async function handleSendOrDraft(kind:'sent'|'draft'){
+    if(kind==='sent'){
+      const normalized=normalizeRecipientInput(compose.to);
+      if(normalized.total>100){setStatus('A single compose message supports up to 100 To recipients.');return;}
+      if(normalized.invalid.length){setRecipientReport(normalized);setStatus('Review the invalid recipient entries below, then clean the list before sending.');return;}
+      if(!normalized.emails.length){setStatus('Add at least one valid recipient before sending.');return;}
+      if(normalized.emails.length!==normalized.total){setCompose(prev=>({...prev,to:normalized.emails.join(', ')}));setStatus('Duplicate recipients were removed before sending.');}
+    }
     if(!compose.to.trim() && kind==='sent'){ setStatus('Add a recipient before sending.'); return; }
     if(!compose.subject.trim() && !compose.body.trim() && kind==='draft'){ setStatus('Draft is empty — add a subject or body first.'); return; }
     setBusy(true); setActionError('');
@@ -694,6 +704,17 @@ export default function App(){
   function togglePinNote(n:NoteItem){ const next={...n, pinned:!n.pinned}; setNotes(prev=>prev.map(x=>x.id===n.id?next:x)); if(n.recordId) api("records.replace", {collection:'leadmaster_notes', id:n.recordId, value:next}).catch(()=>setActionError(mapLeadMasterError('system').message)); }
   function deleteNote(n:NoteItem){requestConfirmation({title:'Delete this note?',message:'This note will be removed from your workspace.',itemLabel:n.title,confirmLabel:'Delete note'},async()=>{try{if(n.recordId)await api("records.delete",{collection:'leadmaster_notes',id:n.recordId});setNotes(prev=>prev.filter(x=>x.id!==n.id));setStatus('Note deleted.');}catch(e){setActionError(mapLeadMasterError(e).message);}});}
   function addChip(){ const v=newChip.trim().replace(/,$/,''); if(!v) return; if(!isValidRecipientChip(v)){ setStatus(`“${v}” does not look like a valid email — use name@example.com.`); return; } setCompose(prev=>({...prev, to: prev.to.trim()? `${prev.to.replace(/,$/,'')}, ${v}` : v})); setNewChip(''); }
+  function importRecipientList(){
+    const incoming=normalizeRecipientInput(recipientPaste);
+    if(incoming.total>100){setRecipientReport(incoming);setStatus('Paste up to 100 email entries at a time. No recipients were added.');return;}
+    const existing=normalizeRecipientInput(compose.to);
+    const merged=normalizeRecipientInput([...existing.emails,...incoming.emails].join(', '));
+    if(merged.emails.length>100){setRecipientReport(incoming);setStatus('The To field is limited to 100 unique recipients. Remove some recipients before importing this list.');return;}
+    setCompose(prev=>({...prev,to:merged.emails.join(', ')}));
+    setRecipientReport({emails:incoming.emails,invalid:incoming.invalid,duplicates:[...incoming.duplicates,...merged.duplicates],total:incoming.total});
+    setRecipientPaste('');
+    setStatus(`Recipient list cleaned: ${incoming.emails.length} valid, ${incoming.duplicates.length+merged.duplicates.length} duplicate(s) removed, ${incoming.invalid.length} invalid entry/entries excluded.`);
+  }
   function removeChip(idx:number){ const chips=compose.to.split(',').map(s=>s.trim()).filter(Boolean); chips.splice(idx,1); setCompose(prev=>({...prev, to: chips.join(', ')})); }
   function insertTemplateIntoCompose(){ const t=templates.find(x=>x.id===templatePick); if(!t) return; setCompose(prev=>({...prev, subject:t.subject, body: t.body + (prev.body? `\n\n${prev.body}`:'')})); setStatus(`Template “${t.name}” inserted.`); }
   function insertLink(){ const url=linkUrl.trim(); if(!url) return; if(!/^(https?:\/\/|mailto:)/i.test(url)){setStatus('Enter a valid https:// or mailto: link.');return;} const safeUrl=url.replaceAll('&','&amp;').replaceAll('"','&quot;'); insertAtCursor(`<a href="${safeUrl}">${safeUrl}</a>`); setLinkUrl(''); setShowLinkInput(false); setStatus('Link inserted.'); }
@@ -930,6 +951,16 @@ export default function App(){
               {compose.to.split(',').map(s=>s.trim()).filter(Boolean).map((chip, idx)=>(<span key={idx} className="inline-flex items-center gap-1 bg-[var(--text)] text-[var(--surface)] text-[13px] px-2.5 py-1 rounded-full max-w-full"><span className="truncate">{chip}</span><button onClick={()=>removeChip(idx)} aria-label={`Remove ${chip}`} className="font-bold">×</button></span>))}
               <input value={newChip} onChange={e=>setNewChip(e.target.value)} onKeyDown={e=>{ if(e.key==='Enter'||e.key===','){ e.preventDefault(); addChip(); } }} placeholder="Add recipient email…" className="flex-1 min-w-[160px] outline-none bg-transparent text-[14px] py-1" aria-label="Add recipient chip"/>
               <button onClick={addChip} className="px-3 py-1.5 rounded-full border border-[var(--border)] text-[13px]">Add</button>
+            </div>
+            <div className="mt-3 border-t border-[var(--border)] pt-3">
+              <div className="flex flex-wrap items-center justify-between gap-2"><label htmlFor="bulk-recipient-paste" className="text-[13px] font-medium">Paste recipient list <span className="font-normal text-[var(--text-3)]">· up to 100 entries</span></label><span className="text-[11px] text-[var(--text-3)]">CSV · comma · semicolon · new line</span></div>
+              <textarea id="bulk-recipient-paste" value={recipientPaste} onChange={e=>setRecipientPaste(e.target.value)} rows={3} placeholder={'Paste up to 100 email addresses here…\\nname@example.com, another@example.com'} className="w-full mt-2 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-[13px] outline-none focus:border-[var(--text)]" />
+              <div className="mt-2 flex flex-wrap items-center gap-2"><button type="button" onClick={importRecipientList} disabled={!recipientPaste.trim()} className="px-3 py-1.5 rounded-full bg-[var(--text)] text-[var(--surface)] text-[12px] font-medium disabled:opacity-40">Clean & add recipients</button><span className="text-[11px] text-[var(--text-3)]">Trims spaces, lowercases addresses and removes duplicates. Invalid entries are excluded, never guessed.</span></div>
+              {recipientReport&&<div className="mt-3 rounded-lg border border-[var(--border)] bg-[var(--surface-2)] p-3 text-[12px]" role="status">
+                <div className="flex flex-wrap gap-x-4 gap-y-1 font-medium"><span>{recipientReport.emails.length} valid</span><span>{recipientReport.duplicates.length} duplicates removed</span><span>{recipientReport.invalid.length} invalid excluded</span></div>
+                {recipientReport.invalid.length>0&&<p className="mt-2 text-[#9a4b20] break-words">Check these entries manually: {recipientReport.invalid.slice(0,10).join(', ')}{recipientReport.invalid.length>10?'…':''}</p>}
+                <p className="mt-1 text-[var(--text-3)]">Current To recipients: {normalizeRecipientInput(compose.to).emails.length}/100</p>
+              </div>}
             </div>
             <button onClick={()=>setCompose({...compose, showCc:!compose.showCc})} className="mt-2 text-[13px] underline underline-offset-2">{compose.showCc?'Hide Cc / Bcc':'Show Cc / Bcc'}</button>
             {compose.showCc && <div className="grid sm:grid-cols-2 gap-3 mt-3"><label className="text-[13px]">Cc<input value={compose.cc} onChange={e=>setCompose({...compose, cc:e.target.value})} placeholder="Cc" className="w-full mt-1 border border-[var(--border)] rounded-lg px-3 py-2 bg-[var(--surface)] outline-none"/></label><label className="text-[13px]">Bcc<input value={compose.bcc} onChange={e=>setCompose({...compose, bcc:e.target.value})} placeholder="Bcc" className="w-full mt-1 border border-[var(--border)] rounded-lg px-3 py-2 bg-[var(--surface)] outline-none"/></label></div>}
