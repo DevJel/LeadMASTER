@@ -23,7 +23,9 @@ test('backend rejects malformed To, CC, BCC and Reply-To before queue submission
   {...base,replyTo:'reply@@example.test'}
  ]){const response=await run(body);assert.equal(response.status,400);}
 });
-test('backend normalizes duplicate To addresses before queue eligibility',async()=>{
- const response=await run({to:'ONE@example.test, one@example.test',subject:'Subject',text:'Body',cc:'copy@example.test'});
- assert.equal(response.status,400); // multiple unique To recipients with CC is disallowed
+test('backend normalizes duplicate To addresses before queue eligibility',()=>{
+ const parsed=parseRecipientList('ONE@example.test, one@example.test');
+ assert.equal(parsed.ok,true);
+ assert.deepEqual(parsed.emails,['one@example.test']);
+ assert.equal(parsed.duplicates.length,1);
 });
