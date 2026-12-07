@@ -38,7 +38,7 @@ try{
     await page.getByRole('button',{name:'Compose',exact:true}).first().click();
     await page.getByRole('heading',{name:'New Message',exact:true}).waitFor({timeout:10000});
     const addresses=Array.from({length:count},(_,i)=>`User${String(i+1).padStart(3,'0')}@Example.com`);
-    const pasted=count===100?addresses.join('\\n')+'\\n'+addresses[0]+'\\nnot-an-email\\nfix@gmial.com':addresses.join(', ');
+    const pasted=count===100?addresses.join('\n')+'\n'+addresses[0]+'\nnot-an-email\nfix@gmial.com':addresses.join(', ');
     const input=page.locator('textarea[aria-label="To recipients"]');
     await page.evaluate(async value=>navigator.clipboard.writeText(value),pasted);
     await input.click();
@@ -48,7 +48,7 @@ try{
     const normalized=await input.inputValue();
     assert.equal(normalized.split(',').length,expectedCount,`all ${expectedCount} recipients are separated in the single To component`);
     assert.ok(normalized.includes('user001@example.com'),'addresses are lowercased');
-    if(count===100){
+      await page.getByText(/1 common typo correction\(s\) · 1 duplicate\(s\) removed · 1 invalid excluded/).waitFor({timeout:10000});
       await page.getByText(/1 common typo correction\\(s\\) · 1 duplicate\\(s\\) removed · 1 invalid excluded/).waitFor({timeout:10000});
       assert.ok(normalized.includes('fix@gmail.com'),'known typo domain is corrected automatically');
       assert.ok(!normalized.includes('not-an-email'),'invalid entry is excluded automatically');
