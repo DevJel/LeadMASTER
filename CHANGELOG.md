@@ -2,7 +2,7 @@
 
 - Added a per-branch CI concurrency group so superseded dashboard/Worker builds are cancelled instead of running concurrently and racing to commit generated assets. The latest branch revision is the one eligible for final build verification.
 
-## 2026-12-07 — Recipient file import in composer (source change; release verification pending)
+## 2026-12-07 — Recipient file import in composer (deployed; final screenshot job pending)
 
 - Added file import alongside paste in Compose: CSV, TXT, Markdown/MD, TSV, JSON, HTML, EML, LOG and VCF, up to 1 MB per file.
 - Automatically extracts email addresses from common text/document formats, normalizes case/whitespace, deduplicates and reports invalid addresses before send.
