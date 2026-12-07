@@ -187,11 +187,9 @@ function normalizeRecipientsForCompose(raw:string){
   return {emails:final.emails,invalid:parsed.invalid,duplicates:[...parsed.duplicates,...final.duplicates],corrected:parsed.suggestions.length};
 }
 function RecipientSection({to,cc,bcc,showCc,onChange,onToggleCc,onImportFile,fileName}:RecipientSectionProps){
-  const [scan,setScan]=useState<{valid:number;invalid:number;duplicates:number;corrected:number}|null>(null);
   const commit=(field:RecipientField,raw:string)=>{
     const result=normalizeRecipientsForCompose(raw);
     onChange(field,result.emails.join(', '));
-    setScan({valid:result.emails.length,invalid:result.invalid.length,duplicates:result.duplicates.length,corrected:result.corrected});
   };
   const paste=(field:RecipientField,current:string,e:React.ClipboardEvent<HTMLTextAreaElement|HTMLInputElement>)=>{
     e.preventDefault();
@@ -209,8 +207,6 @@ function RecipientSection({to,cc,bcc,showCc,onChange,onToggleCc,onImportFile,fil
     <div className="mt-2 flex items-center justify-between gap-2"><button type="button" onClick={onToggleCc} className="text-[12px] underline">{showCc?'Hide Cc / Bcc':'Add Cc / Bcc'}</button><label className="text-[12px] underline cursor-pointer">Import file<input type="file" className="sr-only" accept=".csv,.txt,.md,.markdown,.tsv,.json,.html,.htm,.eml,.log,.vcf,text/plain,text/csv,application/json" onChange={e=>{const file=e.currentTarget.files?.[0];if(file)onImportFile(file);e.currentTarget.value='';}}/></label></div>
     {showCc&&<div className="grid sm:grid-cols-2 gap-3 mt-3">{field('cc','Cc',cc,'Cc email addresses')}{field('bcc','Bcc',bcc,'Bcc email addresses')}</div>}
     {fileName&&<p className="mt-2 text-[11px] text-[var(--text-3)]">Imported: {fileName}</p>}
-    {scan&&<p className="mt-2 text-[11px] text-[var(--text-3)]" role="status">{scan.valid} valid · {scan.corrected} common typo correction(s) · {scan.duplicates} duplicate(s) removed · {scan.invalid} invalid excluded</p>}
-    <p className="mt-2 text-[11px] text-[var(--text-3)]">Pasted addresses are split into separate entries, common domain typos are corrected, duplicates are removed, and invalid addresses are excluded automatically.</p>
   </section>;
 }
 
