@@ -29,7 +29,7 @@ export function extractRecipientEmails(text){
 /** Parse a pasted or imported recipient list into safe normalized addresses and review buckets. */
 export function normalizeRecipientInput(text){
  if(typeof text!=='string')throw new TypeError('Expected text');
- const candidates=text.match(/(?:mailto:)?[^\s,;<>"']+@[^\s,;<>"']*/gi)||[];
+ const candidates=text.match(/(?:mailto:)?[a-z0-9.!#$%&'*+/=?^_{|}~-]+@[^\s,;<>"')\]}]+/gi)||[];
  const emails=[],invalid=[],duplicates=[],seen=new Set();
  for(const raw of candidates){
   const value=cleanCandidate(raw);
