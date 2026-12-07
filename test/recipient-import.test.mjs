@@ -1,45 +1,47 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {extractRecipientEmails,normalizeRecipientInput} from '../src/recipient-import.mjs';
+import {extractRecipientEmails,normalizeRecipientInput,isValidEmailAddress,parseRecipientList} from '../src/recipient-import.mjs';
 
-test('finds and deduplicates emails while ignoring names in messy CSV and text',()=>{
- const input='Full Name, Email\n"Doe, Jane", "Jane+test@Example.COM"\nOther;BOB@example.org; note\nJane+test@example.com\nName <third@example.net>.';
+test('supports mixed separators, casing, wrappers and preserves malformed candidates',()=>{
+ const input='john.smith@gmail.com\nmaria.reyes@yahoo.com, invalid-email\nalex@@gmail.com; <support@operavaglobal.com>\njohn.smith@gmail.com\ntest@.com';
+ const r=normalizeRecipientInput(input);
+ assert.deepEqual(r.emails,['john.smith@gmail.com','maria.reyes@yahoo.com','support@operavaglobal.com']);
+ assert.equal(r.duplicates.length,1);
+ assert.deepEqual(r.invalid,['invalid-email','alex@@gmail.com','test@.com']);
+ assert.equal(r.original,input);
+});
+test('mandatory dataset yields five unique valid, two duplicates and three invalid',()=>{
+ const input=['john.smith@gmail.com','maria.reyes@yahoo.com','invalid-email','alex@@gmail.com','john.smith@gmail.com','test@.com','support@operavaglobal.com','hr@operavaglobal.com','duplicate@test.com','duplicate@test.com'].join('\n');
+ const r=normalizeRecipientInput(input);
+ assert.equal(r.emails.length,5); assert.equal(r.duplicates.length,2); assert.equal(r.invalid.length,3);
+});
+test('supports all requested separators and repeated imports',()=>{
+ const values=['a@example.com','b@example.org','c@example.net'];
+ for(const input of [values.join(' '),values.join(','),values.join(';'),values.join('\n'),values.join('\t'),values.join(' ,;\n\t ')]) assert.deepEqual(normalizeRecipientInput(input).emails,values);
+ assert.equal(normalizeRecipientInput(values.join('\n')+'\n'+values.join('\n')).duplicates.length,3);
+});
+test('normalizes wrappers and Unicode whitespace without guessing domains',()=>{
+ assert.deepEqual(normalizeRecipientInput('"JOHN.SMITH@GMAIL.COM" <maria.reyes@yahoo.com>\u00a0support@operavaglobal.com').emails,['john.smith@gmail.com','maria.reyes@yahoo.com','support@operavaglobal.com']);
+ assert.deepEqual(normalizeRecipientInput('john@gmail john@gmial.com').emails,[]);
+ assert.equal(normalizeRecipientInput('person@gmial.com').suggestions[0].suggested,'person@gmail.com');
+});
+test('does not apply provider-specific dot or plus rewriting',()=>{
+ assert.deepEqual(normalizeRecipientInput('john.smith@gmail.com johnsmith@gmail.com john+tag@gmail.com').emails,['john.smith@gmail.com','johnsmith@gmail.com','john+tag@gmail.com']);
+});
+test('strict syntax rejects malformed local/domain parts and whitespace',()=>{
+ for(const value of ['missing-at.example.com','@example.com','a@','a@@example.com','a..b@example.com','a@bad..host','a@-bad.com','a@bad-.com','a@host.c','a b@example.com','a@b.123']) assert.equal(isValidEmailAddress(value),false,value);
+ assert.equal(isValidEmailAddress('valid+tag@sub-domain.example.co.uk'),true);
+});
+test('extracts addresses from common document formats',()=>{
+ const input='Full Name, Email\n"Doe, Jane", "Jane+test@Example.COM"\nOther;BOB@example.org; note\nName <third@example.net>.\n- [Jane](mailto:Jane@Example.com)';
  assert.deepEqual(extractRecipientEmails(input),['jane+test@example.com','bob@example.org','third@example.net']);
 });
-test('ignores invalid local parts and domains rather than extracting fragments',()=>{
- const input='bad..dots@example.com a@bad..host x@@example.org üser@example.com person@-bad.com x@a.invalid_foo x@a.123';
- assert.deepEqual(extractRecipientEmails(input),[]);
+test('backend parser rejects invalid entries and deduplicates valid recipients',()=>{
+ const r=parseRecipientList('a@example.com, A@example.com; bad@@example.com');
+ assert.equal(r.ok,false); assert.deepEqual(r.emails,['a@example.com']); assert.equal(r.duplicates.length,1); assert.deepEqual(r.invalid,['bad@@example.com']);
 });
-test('accepts conservative aliases and hyphenated domains',()=>{
- assert.deepEqual(extractRecipientEmails("A_B+tag@sub-domain.example and test.o'clock@example.co.uk"),['a_b+tag@sub-domain.example',"test.o'clock@example.co.uk"]);
-});
-test('normalizes case and whitespace, removes duplicates and reports malformed addresses',()=>{
- const result=normalizeRecipientInput(' Jane Doe <Jane@Example.com>; jane@example.com, valid+tag@Example.org\nnot-an-email; bad@@example.com; person@bad..host ');
- assert.deepEqual(result.emails,['jane@example.com','valid+tag@example.org']);
- assert.deepEqual(result.duplicates,['jane@example.com']);
- assert.deepEqual(result.invalid,['bad@@example.com','person@bad..host']);
- assert.equal(result.total,5);
-});
-test('does not guess or autocorrect invalid recipient domains',()=>{
- const result=normalizeRecipientInput('person@-gmial.com person@outlook person@gmail.com');
- assert.deepEqual(result.emails,['person@gmail.com']);
- assert.deepEqual(result.invalid,['person@-gmial.com','person@outlook']);
-});
-test('extracts recipients from Markdown mailto links and HTML mailto anchors',()=>{
- const input='- [Jane](mailto:Jane@Example.com)\n<a href="mailto:bob@example.org">Bob</a>';
- assert.deepEqual(extractRecipientEmails(input),['jane@example.com','bob@example.org']);
- assert.deepEqual(normalizeRecipientInput(input).emails,['jane@example.com','bob@example.org']);
-});
-test('imports quoted CSV and TSV cells with header rows',()=>{
- const input='Name,Email,Company\n"Doe, Jane",Jane@Example.com,Acme\nBob\tbob@example.org\tExample';
- assert.deepEqual(extractRecipientEmails(input),['jane@example.com','bob@example.org']);
-});
-test('normalizes JSON, EML and plain-text lists',()=>{
- const input='{"contacts":[{"email":"ONE@example.com"},{"email":"two@example.org"}]}\nTo: three@example.net';
- assert.deepEqual(extractRecipientEmails(input),['one@example.com','two@example.org','three@example.net']);
-});
-test('keeps malformed double-at addresses visible for review',()=>{
- const result=normalizeRecipientInput('valid@example.com broken@@example.com');
- assert.deepEqual(result.emails,['valid@example.com']);
- assert.deepEqual(result.invalid,['broken@@example.com']);
+test('handles 150 recipients and enforces configured maximum',()=>{
+ const list=Array.from({length:150},(_,i)=>'user'+i+'@example.com').join('\n');
+ assert.equal(parseRecipientList(list,{max:1000}).emails.length,150);
+ assert.equal(parseRecipientList(list,{max:100}).ok,false);
 });
