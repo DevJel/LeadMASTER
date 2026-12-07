@@ -40,7 +40,7 @@ sequenceDiagram
 
 ## Current limits and behavior
 
-- Dashboard composer bulk-paste accepts up to 100 email entries per import and up to 100 unique To recipients per compose message. It trims whitespace, lowercases addresses, removes duplicates, and reports invalid entries; invalid mailbox identities are never guessed or silently corrected. Invalid To entries block send until reviewed. The server revalidates and deduplicates before queueing.
+- Dashboard composer accepts pasted recipient lists and file imports (CSV, TXT, Markdown/MD, TSV, JSON, HTML, EML, LOG and VCF; UTF-8 text, max 1 MB). Each import is limited to 100 detected email entries and the To field to 100 unique recipients. It extracts addresses, trims formatting, lowercases addresses, removes duplicates and reports invalid entries; it never guesses a mailbox identity. Invalid To entries block send until reviewed. The server revalidates and deduplicates before queueing. Syntax validation does not prove mailbox existence.
 - Account API accepts one To recipient per request; a required 16–128 character `Idempotency-Key` is used.
 - The current shared LeadMASTER coordinator is configured up to 10 send starts per second; this describes LeadMASTER paths using the coordinator, not every application in the provider account.
 - The coordinator reserves rate slots before the external SMTP call and retains message outcome fences.
