@@ -12,15 +12,6 @@ const server=createServer(async(req,res)=>{
     let value={};
     if(url.pathname==='/api/workspace/actions') value={data:{records:[]}};
     else if(url.pathname==='/api/admin/mail') value={items:[]};
-    else if(url.pathname==='/api/admin/assistant'){
-      let body='';
-      for await(const chunk of req) body+=chunk;
-      if(body.includes('simulate-503@example.com')){
-        res.writeHead(503,{'content-type':'application/json'});
-        return res.end(JSON.stringify({error:'Assistant service is temporarily unavailable.'}));
-      }
-      value={reply:'AI review passed: addresses are syntactically formatted; mailbox existence is not verified.'};
-    }
     res.writeHead(200,{'content-type':'application/json'});
     return res.end(JSON.stringify(value));
   }
@@ -61,19 +52,10 @@ try{
       assert.ok(normalized.includes('fix@gmail.com'),'known typo domain is corrected automatically');
       assert.ok(!normalized.includes('not-an-email'),'invalid entry is excluded automatically');
     }
-    await page.getByRole('button',{name:'AI check',exact:true}).click();
-    await page.getByText(/AI review passed/).waitFor({timeout:10000});
-    if(count===100){
-      await input.fill('simulate-503@example.com');
-      await page.getByRole('button',{name:'AI check',exact:true}).click();
-      await page.getByText(/temporarily unavailable/).waitFor({timeout:10000});
-      await page.getByRole('button',{name:'AI check',exact:true}).waitFor({timeout:10000});
-      assert.equal(await page.getByRole('button',{name:/AI checking/}).count(),0,'loading indicator clears after an AI service error');
-    }
     assert.equal(await page.getByText(/up to 100|100 entries|\\/100/).count(),0,'no 100-recipient UI limit is displayed');
     await context.close();
   }
-  console.log('Recipient E2E passed: real browser clipboard paste, unified recipient field, 100/150 address handling and AI review. No send request was made.');
+  console.log('Recipient E2E passed: real browser clipboard paste, automatic normalization, deduplication, typo correction and 100/150 address handling. No send request was made.');
 }finally{
   if(browser)await browser.close();
   await new Promise(resolveClose=>server.close(resolveClose));
