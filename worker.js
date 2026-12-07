@@ -613,7 +613,7 @@ async function adminSendRoute(request,env,session){
  if(!isValidEmailAddress(from)||!verifiedDomain)return json({error:"Choose a sender under a verified jelvan.pro or operavaglobal.com identity."},400);
  let cc=parseOptionalAddressList(b.cc),bcc=parseOptionalAddressList(b.bcc);
  const replyTo=String(b.replyTo||"").trim().toLowerCase();
- if(!cc||!bcc||(replyTo&&(replyTo.length>254||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(replyTo))))return json({error:"Check CC, BCC and Reply-To addresses. Use up to 100 valid addresses in CC and BCC."},400);
+ if(!cc||!bcc||(replyTo&&!isValidEmailAddress(replyTo)))return json({error:"Check CC, BCC and Reply-To addresses. Use up to 100 valid addresses in CC and BCC."},400);
  cc=cc.filter(x=>!recipients.includes(x));bcc=bcc.filter(x=>!recipients.includes(x)&&!cc.includes(x));
  if(recipients.length+cc.length+bcc.length>1000)return json({error:"A send can include up to 1,000 unique To, CC and BCC recipients."},400);
  if(recipients.length>1&&(cc.length||bcc.length))return json({error:"For separate messages to multiple To recipients, remove CC and BCC. To send copies, use one To recipient at a time."},400);
