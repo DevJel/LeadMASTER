@@ -597,7 +597,6 @@ export default function App(){
     let toRecipients=compose.to.trim();
     if(kind==='sent'){
       const normalized=normalizeRecipientInput(compose.to);
-      if(normalized.total>100){setStatus('A single compose message supports up to 100 To recipients.');return;}
       if(normalized.invalid.length){setRecipientReport(normalized);setStatus('Review the invalid recipient entries below, then clean the list before sending.');return;}
       if(!normalized.emails.length){setStatus('Add at least one valid recipient before sending.');return;}
       toRecipients=normalized.emails.join(', ');
@@ -712,10 +711,8 @@ export default function App(){
   function addChip(){ const v=newChip.trim().replace(/,$/,''); if(!v) return; if(!isValidRecipientChip(v)){ setStatus(`“${v}” does not look like a valid email — use name@example.com.`); return; } setCompose(prev=>({...prev, to: prev.to.trim()? `${prev.to.replace(/,$/,'')}, ${v}` : v})); setNewChip(''); }
   function importRecipientText(sourceText:string,sourceLabel='pasted text'){
     const incoming=normalizeRecipientInput(sourceText);
-    if(incoming.total>100){setRecipientReport(incoming);setStatus('A maximum of 100 email entries can be imported at a time. No recipients were added.');return;}
     const existing=normalizeRecipientInput(compose.to);
     const merged=normalizeRecipientInput([...existing.emails,...incoming.emails].join(', '));
-    if(merged.emails.length>100){setRecipientReport(incoming);setStatus('The To field is limited to 100 unique recipients. Remove some recipients before importing this list.');return;}
     setCompose(prev=>({...prev,to:merged.emails.join(', ')}));
     setRecipientReport({...incoming,invalid:[...existing.invalid,...incoming.invalid],suggestions:[...existing.suggestions,...incoming.suggestions],original:[compose.to,sourceText].filter(Boolean).join('\n'),duplicates:[...incoming.duplicates,...merged.duplicates]});
     setStatus(`Imported ${sourceLabel}: ${incoming.emails.length} valid, ${incoming.duplicates.length+merged.duplicates.length} duplicate(s) removed, ${incoming.invalid.length} invalid entry/entries excluded.`);
@@ -966,17 +963,16 @@ export default function App(){
               <button onClick={addChip} className="px-3 py-1.5 rounded-full border border-[var(--border)] text-[13px]">Add</button>
             </div>
             <div className="mt-3 border-t border-[var(--border)] pt-3">
-              <div className="flex flex-wrap items-center justify-between gap-2"><label htmlFor="bulk-recipient-paste" className="text-[13px] font-medium">Paste recipient list <span className="font-normal text-[var(--text-3)]">· up to 100 entries</span></label><span className="text-[11px] text-[var(--text-3)]">CSV · comma · semicolon · new line</span></div>
-              <textarea id="bulk-recipient-paste" value={recipientPaste} onChange={e=>setRecipientPaste(e.target.value)} rows={3} placeholder={'Paste up to 100 email addresses here…\nname@example.com, another@example.com'} className="w-full mt-2 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-[13px] outline-none focus:border-[var(--text)]" />
+              <div className="flex flex-wrap items-center justify-between gap-2"><label htmlFor="bulk-recipient-paste" className="text-[13px] font-medium">Paste recipient list</label><span className="text-[11px] text-[var(--text-3)]">CSV · comma · semicolon · new line</span></div>
+              <textarea id="bulk-recipient-paste" value={recipientPaste} onChange={e=>setRecipientPaste(e.target.value)} rows={3} placeholder={'Paste email addresses here…\nname@example.com, another@example.com'} className="w-full mt-2 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-[13px] outline-none focus:border-[var(--text)]" />
               <div className="mt-2 flex flex-wrap items-center gap-2"><button type="button" onClick={importRecipientList} disabled={!recipientPaste.trim()} className="px-3 py-1.5 rounded-full bg-[var(--text)] text-[var(--surface)] text-[12px] font-medium disabled:opacity-40">Clean & add recipients</button><label className="px-3 py-1.5 rounded-full border border-[var(--border)] text-[12px] font-medium cursor-pointer">Import file<input type="file" className="sr-only" accept=".csv,.txt,.md,.markdown,.tsv,.json,.html,.htm,.eml,.log,.vcf,text/plain,text/csv,text/markdown,application/json" onChange={e=>{const file=e.currentTarget.files?.[0];if(file)void importRecipientFile(file);e.currentTarget.value='';}} /></label><span className="text-[11px] text-[var(--text-3)]">CSV, TXT, MD, TSV, JSON, HTML, EML, LOG, VCF · max 1 MB</span></div>
               {recipientFileName&&<p className="mt-1 text-[11px] text-[var(--text-3)]">Last imported file: {recipientFileName}</p>}
-              <p className="mt-1 text-[11px] text-[var(--text-3)]">Trims spaces, lowercases addresses and removes duplicates. Invalid entries are excluded, never guessed. Syntax check only; mailbox existence is not verified.</p>
               {recipientReport&&<div className="mt-3 rounded-lg border border-[var(--border)] bg-[var(--surface-2)] p-3 text-[12px]" role="status">
                 <div className="flex flex-wrap gap-x-4 gap-y-1 font-medium"><span>{recipientReport.total} detected</span><span>{recipientReport.emails.length} unique valid</span><span>{recipientReport.duplicates.length} duplicates removed</span><span>{recipientReport.invalid.length} invalid excluded</span></div>
                 {recipientReport.invalid.length>0&&<div className="mt-2"><p className="text-[#9a4b20] break-words">Check these entries manually: {recipientReport.invalid.slice(0,10).join(', ')}{recipientReport.invalid.length>10?'…':''}</p><button type="button" className="mt-1 underline" onClick={()=>setRecipientReport(prev=>prev?({...prev,invalid:[]}):prev)}>Mark invalid entries reviewed (they will not be sent)</button></div>}
                 {recipientReport.suggestions?.map((suggestion,index)=><div key={index} className="mt-2 flex flex-wrap items-center gap-2 text-[12px]"><span className="text-blue-700">{suggestion.original} → {suggestion.suggested}</span><button type="button" className="underline" onClick={()=>{setCompose(prev=>{const original=normalizeRecipientInput(suggestion.original).emails[0];const kept=normalizeRecipientInput(prev.to).emails.filter(email=>email!==original);return {...prev,to:[...kept,suggestion.suggested].join(', ')};});setRecipientReport(prev=>prev?({...prev,invalid:prev.invalid.filter(x=>x!==suggestion.original),suggestions:prev.suggestions?.filter((_,i)=>i!==index)}):prev);}}>Apply correction</button></div>)}
                 {recipientReport.original&&<details className="mt-2"><summary className="cursor-pointer underline">Review original pasted input</summary><pre className="mt-2 max-h-32 overflow-auto whitespace-pre-wrap break-all rounded bg-[var(--surface)] p-2">{recipientReport.original}</pre></details>}
-                <p className="mt-1 text-[var(--text-3)]">Current To recipients: {normalizeRecipientInput(compose.to).emails.length}/100</p>
+                <p className="mt-1 text-[var(--text-3)]">Current To recipients: {normalizeRecipientInput(compose.to).emails.length}</p>
               </div>}
             </div>
             <button onClick={()=>setCompose({...compose, showCc:!compose.showCc})} className="mt-2 text-[13px] underline underline-offset-2">{compose.showCc?'Hide Cc / Bcc':'Show Cc / Bcc'}</button>
