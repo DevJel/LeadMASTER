@@ -590,12 +590,14 @@ export default function App(){
 
   async function createRow(row:any){ return api("records.create", {collection:'leadmaster_messages', value:row, idempotency_key: row._key}); }
   async function handleSendOrDraft(kind:'sent'|'draft'){
+    let toRecipients=compose.to.trim();
     if(kind==='sent'){
       const normalized=normalizeRecipientInput(compose.to);
       if(normalized.total>100){setStatus('A single compose message supports up to 100 To recipients.');return;}
       if(normalized.invalid.length){setRecipientReport(normalized);setStatus('Review the invalid recipient entries below, then clean the list before sending.');return;}
       if(!normalized.emails.length){setStatus('Add at least one valid recipient before sending.');return;}
-      if(normalized.emails.length!==normalized.total){setCompose(prev=>({...prev,to:normalized.emails.join(', ')}));setStatus('Duplicate recipients were removed before sending.');}
+      toRecipients=normalized.emails.join(', ');
+      if(normalized.emails.length!==normalized.total){setCompose(prev=>({...prev,to:toRecipients}));setStatus('Duplicate recipients were removed before sending.');}
     }
     if(!compose.to.trim() && kind==='sent'){ setStatus('Add a recipient before sending.'); return; }
     if(!compose.subject.trim() && !compose.body.trim() && kind==='draft'){ setStatus('Draft is empty — add a subject or body first.'); return; }
@@ -608,7 +610,7 @@ export default function App(){
         setStatus('Draft saved to your account.');
       }else{
         const body=compose.body||'';
-        const payload={to:compose.to.trim(),cc:compose.cc,bcc:compose.bcc,subject:compose.subject.trim(),text:containsHtml(body)?body.replace(/<[^>]*>/g,' ').replace(/\\s+/g,' ').trim():body,html:body.trim()?composeHtmlBody(body):undefined,fromEmail:profileEmail||'hello@work.jelvan.pro',fromName:profileName||'LeadMASTER'};
+        const payload={to:toRecipients,cc:compose.cc,bcc:compose.bcc,subject:compose.subject.trim(),text:containsHtml(body)?body.replace(/<[^>]*>/g,' ').replace(/\\s+/g,' ').trim():body,html:body.trim()?composeHtmlBody(body):undefined,fromEmail:profileEmail||'hello@work.jelvan.pro',fromName:profileName||'LeadMASTER'};
         const res=await fetch('/api/admin/send',{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify(payload)});
         const result=await res.json().catch(()=>({}));
         if(!res.ok) throw new Error(result.error||`Send request failed (${res.status})`);
@@ -954,7 +956,7 @@ export default function App(){
             </div>
             <div className="mt-3 border-t border-[var(--border)] pt-3">
               <div className="flex flex-wrap items-center justify-between gap-2"><label htmlFor="bulk-recipient-paste" className="text-[13px] font-medium">Paste recipient list <span className="font-normal text-[var(--text-3)]">· up to 100 entries</span></label><span className="text-[11px] text-[var(--text-3)]">CSV · comma · semicolon · new line</span></div>
-              <textarea id="bulk-recipient-paste" value={recipientPaste} onChange={e=>setRecipientPaste(e.target.value)} rows={3} placeholder={'Paste up to 100 email addresses here…\\nname@example.com, another@example.com'} className="w-full mt-2 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-[13px] outline-none focus:border-[var(--text)]" />
+              <textarea id="bulk-recipient-paste" value={recipientPaste} onChange={e=>setRecipientPaste(e.target.value)} rows={3} placeholder={'Paste up to 100 email addresses here…\nname@example.com, another@example.com'} className="w-full mt-2 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-[13px] outline-none focus:border-[var(--text)]" />
               <div className="mt-2 flex flex-wrap items-center gap-2"><button type="button" onClick={importRecipientList} disabled={!recipientPaste.trim()} className="px-3 py-1.5 rounded-full bg-[var(--text)] text-[var(--surface)] text-[12px] font-medium disabled:opacity-40">Clean & add recipients</button><span className="text-[11px] text-[var(--text-3)]">Trims spaces, lowercases addresses and removes duplicates. Invalid entries are excluded, never guessed.</span></div>
               {recipientReport&&<div className="mt-3 rounded-lg border border-[var(--border)] bg-[var(--surface-2)] p-3 text-[12px]" role="status">
                 <div className="flex flex-wrap gap-x-4 gap-y-1 font-medium"><span>{recipientReport.emails.length} valid</span><span>{recipientReport.duplicates.length} duplicates removed</span><span>{recipientReport.invalid.length} invalid excluded</span></div>
