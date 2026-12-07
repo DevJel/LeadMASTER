@@ -29,6 +29,12 @@ test('normalizes wrappers and Unicode whitespace without guessing domains',()=>{
 test('does not apply provider-specific dot or plus rewriting',()=>{
  assert.deepEqual(normalizeRecipientInput('john.smith@gmail.com johnsmith@gmail.com john+tag@gmail.com').emails,['john.smith@gmail.com','johnsmith@gmail.com','john+tag@gmail.com']);
 });
+test('rejects a candidate split by accidental internal horizontal whitespace',()=>{
+ const parsed=normalizeRecipientInput('first last@example.com');
+ assert.deepEqual(parsed.emails,[]);
+ assert.deepEqual(parsed.invalid,['first last@example.com']);
+ assert.equal(parseRecipientList('first last@example.com').ok,false);
+});
 test('strict syntax rejects malformed local/domain parts and whitespace',()=>{
  for(const value of ['missing-at.example.com','@example.com','a@','a@@example.com','a..b@example.com','a@bad..host','a@-bad.com','a@bad-.com','a@host.c','a b@example.com','a@b.123']) assert.equal(isValidEmailAddress(value),false,value);
  assert.equal(isValidEmailAddress('valid+tag@sub-domain.example.co.uk'),true);
