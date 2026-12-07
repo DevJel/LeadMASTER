@@ -16,16 +16,22 @@ function cleanCandidate(raw) {
     .replace(/[>)}\]'".,:;!?”’]+$/, "").trim().toLowerCase();
 }
 function candidateTokens(text) {
-  return text.normalize("NFKC").replace(/[\u00a0\u1680\u2000-\u200a\u202f\u205f\u3000\uFEFF]/g, " ")
-    .split(/[\s,;]+/u).map(raw => ({raw, value: cleanCandidate(raw)}))
+  const normalized = text.normalize("NFKC").replace(/[\\u00a0\\u1680\\u2000-\\u200a\\u202f\\u205f\\u3000\\uFEFF]/g, " ");
+  const malformed = [];
+  const safeText = normalized.replace(/(?<![a-z0-9.!#$%&'*+/=?^_`{|}~@-])([a-z0-9.!#$%&'*+/=?^_`{|}~-]+)[ \\t]+([a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9.-]+)/gi, (match) => {
+    malformed.push(match);
+    return " ";
+  });
+  const tokens = safeText.split(/[\\s,;]+/u).map(raw => ({raw, value: cleanCandidate(raw)}))
     .filter(item => item.value && (item.value.includes("@") || /^[a-z0-9][a-z0-9._+-]*-[a-z0-9._+-]*$/i.test(item.value)));
+  return {tokens,malformed};
 }
 export function extractRecipientEmails(text) {
   return normalizeRecipientInput(text).emails;
 }
 export function normalizeRecipientInput(text) {
   if (typeof text !== "string") throw new TypeError("Expected text");
-  const tokens = candidateTokens(text), emails = [], invalid = [], duplicates = [], suggestions = [], seen = new Set();
+  const {tokens,malformed} = candidateTokens(text), emails = [], invalid = [...malformed], duplicates = [], suggestions = [], seen = new Set();
   for (const {raw, value} of tokens) {
     const at = value.lastIndexOf("@"), domain = value.slice(at + 1);
     const common = {"gmial.com":"gmail.com","gmai.com":"gmail.com","yaho.com":"yahoo.com","outlok.com":"outlook.com","hotmial.com":"hotmail.com"};
@@ -34,7 +40,7 @@ export function normalizeRecipientInput(text) {
     if (seen.has(value)) { duplicates.push(raw); continue; }
     seen.add(value); emails.push(value);
   }
-  return {emails,invalid,duplicates,total:tokens.length,suggestions,original:text};
+  return {emails,invalid,duplicates,total:tokens.length+malformed.length,suggestions,original:text};
 }
 export function parseRecipientList(value, {max=1000}={}) {
   if (!(typeof value === "string" || Array.isArray(value))) return {ok:false,emails:[],invalid:["Recipient list must be text or an array."],duplicates:[]};
