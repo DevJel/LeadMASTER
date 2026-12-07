@@ -356,6 +356,7 @@ export default function App(){
   const [recipientFileName,setRecipientFileName] = useState('');
   const [recipientAiLoading,setRecipientAiLoading] = useState(false);
   const [recipientAiMessage,setRecipientAiMessage] = useState('');
+  const recipientAiRequestRef = useRef<AbortController|null>(null);
   const [linkUrl, setLinkUrl] = useState('');
   const [showLinkInput, setShowLinkInput] = useState(false);
   const [templatePick, setTemplatePick] = useState('');
@@ -753,17 +754,61 @@ export default function App(){
   function updateRecipientField(field:RecipientField,value:string){setCompose(prev=>({...prev,[field]:value}));}
   async function checkRecipientsWithAI(){
     const recipients=normalizeRecipientsForCompose([compose.to,compose.cc,compose.bcc].filter(Boolean).join('\n')).emails;
-    if(!recipients.length){setRecipientAiMessage('Add at least one valid recipient before running the AI check.');return;}
-    setRecipientAiLoading(true);setRecipientAiMessage('AI is reviewing address formatting, likely domain typos and duplicates…');
+    if(!recipients.length){
+      setRecipientAiMessage('Add at least one valid recipient before running the AI check.');
+      return;
+    }
+
+    // Prevent overlapping requests and guarantee the loading state cannot hang forever.
+    recipientAiRequestRef.current?.abort();
+    const controller=new AbortController();
+    recipientAiRequestRef.current=controller;
+    let timedOut=false;
+    const timeoutId=window.setTimeout(()=>{timedOut=true;controller.abort();},30000);
+
+    setRecipientAiLoading(true);
+    setRecipientAiMessage('AI is reviewing address formatting, likely domain typos and duplicates…');
     try{
-      const response=await fetch('/api/admin/assistant',{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify({messages:[{role:'user',content:'Review this email recipient list for likely formatting issues, obvious domain typos, and duplicates. Do not invent or replace an address with one not present or explicitly supported by a common typo mapping. Do not claim mailbox existence is verified. Return a concise checklist only. Recipients: '+recipients.join(', ')}]})});
+      const response=await fetch('/api/admin/assistant',{
+        method:'POST',
+        credentials:'same-origin',
+        cache:'no-store',
+        headers:{'content-type':'application/json'},
+        signal:controller.signal,
+        body:JSON.stringify({messages:[{role:'user',content:'This is a recipient-list-only review. Do not use mailbox tools or access inbox messages. Review the following already-normalized recipient list for formatting risks, suspicious domains and possible duplicates. Do not invent, rewrite or recommend a replacement address. Do not claim mailbox existence, ownership or delivery is verified. Return a concise checklist only. Recipients: '+recipients.join(', ')}]})
+      });
       const result=await response.json().catch(()=>({}));
-      if(!response.ok)throw new Error(result.error||'AI recipient check is unavailable.');
-      setRecipientAiMessage(String(result.reply||'AI review completed. Check the normalized recipient list before sending.'));
-    }catch(error){setRecipientAiMessage(error instanceof Error?error.message:'AI review could not be completed.');}
-    finally{setRecipientAiLoading(false);}
+      if(recipientAiRequestRef.current!==controller)return;
+      if(!response.ok){
+        const serverMessage=typeof result?.error==='string'?result.error:'';
+        if(response.status===401)throw new Error('Your LeadMASTER session has expired. Sign in again, then retry the AI check.');
+        if(response.status===403)throw new Error('AI recipient checking requires the configured LeadMASTER administrator account.');
+        if(response.status===429)throw new Error('The AI check rate limit was reached. Wait one minute and try again.');
+        if(response.status===503)throw new Error(serverMessage||'The AI service is temporarily unavailable. Your normalized recipient list is unchanged.');
+        throw new Error(serverMessage||`AI check failed (HTTP ${response.status}). Please retry.`);
+      }
+      if(typeof result?.reply!=='string'||!result.reply.trim()){
+        throw new Error('The AI service returned an empty result. Please retry the check.');
+      }
+      setRecipientAiMessage(result.reply.trim());
+    }catch(error){
+      if(recipientAiRequestRef.current!==controller)return;
+      if(timedOut){
+        setRecipientAiMessage('AI check timed out after 30 seconds. Your recipient list is unchanged; please try again.');
+      }else if(error instanceof Error&&error.name==='AbortError'){
+        setRecipientAiMessage('AI check was cancelled. Your recipient list is unchanged.');
+      }else{
+        setRecipientAiMessage(error instanceof Error?error.message:'AI recipient check could not be completed.');
+      }
+    }finally{
+      window.clearTimeout(timeoutId);
+      if(recipientAiRequestRef.current===controller){
+        recipientAiRequestRef.current=null;
+        setRecipientAiLoading(false);
+      }
+    }
   }
-  async function importRecipientFile(file:File){
+    async function importRecipientFile(file:File){
     const allowed=/\.(csv|txt|md|markdown|tsv|json|html?|eml|log|vcf)$/i;
     if(!allowed.test(file.name)){setStatus('Unsupported file. Choose CSV, TXT, MD, TSV, JSON, HTML, EML, LOG or VCF.');return;}
     if(file.size>1024*1024){setStatus('File is too large. Keep recipient import files under 1 MB.');return;}
