@@ -40,7 +40,7 @@ sequenceDiagram
 
 ## Current limits and behavior
 
-- Dashboard batch requests support up to 500 unique recipient addresses.
+- Dashboard composer bulk-paste accepts up to 100 email entries per import and up to 100 unique To recipients per compose message. It trims whitespace, lowercases addresses, removes duplicates, and reports invalid entries; invalid mailbox identities are never guessed or silently corrected. Invalid To entries block send until reviewed. The server revalidates and deduplicates before queueing.
 - Account API accepts one To recipient per request; a required 16–128 character `Idempotency-Key` is used.
 - The current shared LeadMASTER coordinator is configured up to 10 send starts per second; this describes LeadMASTER paths using the coordinator, not every application in the provider account.
 - The coordinator reserves rate slots before the external SMTP call and retains message outcome fences.
@@ -53,6 +53,7 @@ sequenceDiagram
 - Queue validation and dispatch fence: `src/email-queue-core.mjs`
 - Shared coordinator Durable Object: `src/email-coordinator.mjs`, `src/email-coordinator-client.mjs`
 - SMTP transport: `src/ses-smtp.mjs`
+- Bulk recipient parsing: `src/recipient-import.mjs`; tests: `test/recipient-import.test.mjs`.
 - Queue consumer: `src/email-queue-worker.mjs`, `workers/mail-queue-consumer.js`
 - Failed queue consumer: `workers/mail-failed-consumer.js`
 - Operational details: `docs/QUEUE_DESIGN.md`, `docs/QUEUE_SUBMISSION_SAFETY.md`, `docs/MAIL_WORKFLOW.md`
