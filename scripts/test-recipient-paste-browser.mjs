@@ -12,6 +12,7 @@ const server=createServer(async(req,res)=>{
     let value={};
     if(url.pathname==='/api/workspace/actions') value={data:{records:[]}};
     else if(url.pathname==='/api/admin/mail') value={items:[]};
+    else if(url.pathname==='/api/admin/assistant') value={reply:'AI review passed: addresses are syntactically formatted; mailbox existence is not verified.'};
     res.writeHead(200,{'content-type':'application/json'});
     return res.end(JSON.stringify(value));
   }
@@ -37,21 +38,27 @@ try{
     await page.getByRole('button',{name:'Compose',exact:true}).first().click();
     await page.getByRole('heading',{name:'New Message',exact:true}).waitFor({timeout:10000});
     const addresses=Array.from({length:count},(_,i)=>`User${String(i+1).padStart(3,'0')}@Example.com`);
-    const pasted=addresses.join(count===100?'\n':', ');
-    const input=page.locator('#bulk-recipient-paste');
+    const pasted=count===100?addresses.join('\n')+'\n'+addresses[0]+'\nnot-an-email\nfix@gmial.com':addresses.join(', ');
+    const input=page.locator('textarea[aria-label="To recipients"]');
     await page.evaluate(async value=>navigator.clipboard.writeText(value),pasted);
     await input.click();
     await page.keyboard.press('Control+V');
-    assert.equal(await input.inputValue(),pasted,`clipboard paste populated the input for ${count} addresses`);
-    await page.getByRole('button',{name:'Clean & add recipients',exact:true}).click();
-    await page.getByText(`${count} unique valid`,{exact:false}).waitFor({timeout:10000});
-    await page.getByText(`Current To recipients: ${count}`,{exact:true}).waitFor({timeout:10000});
-    assert.equal(await page.locator('button[aria-label^="Remove user"]').count(),count,`all ${count} recipient chips are rendered`);
-    assert.equal(await page.getByText(/Trims spaces, lowercases addresses and removes duplicates/).count(),0,'removed helper copy is not displayed');
-    assert.equal(await page.getByText(/up to 100|100 entries|\/100/).count(),0,'no 100-recipient UI limit is displayed');
+    const expectedCount=count===100?count+1:count;
+    await page.getByText(new RegExp(`${expectedCount} valid`)).waitFor({timeout:10000});
+    const normalized=await input.inputValue();
+    assert.equal(normalized.split(',').length,expectedCount,`all ${expectedCount} recipients are separated in the single To component`);
+    assert.ok(normalized.includes('user001@example.com'),'addresses are lowercased');
+    if(count===100){
+      await page.getByText(/1 common typo correction\(s\) · 1 duplicate\(s\) removed · 1 invalid excluded/).waitFor({timeout:10000});
+      assert.ok(normalized.includes('fix@gmail.com'),'known typo domain is corrected automatically');
+      assert.ok(!normalized.includes('not-an-email'),'invalid entry is excluded automatically');
+    }
+    await page.getByRole('button',{name:'AI check',exact:true}).click();
+    await page.getByText(/AI review passed/).waitFor({timeout:10000});
+    assert.equal(await page.getByText(/up to 100|100 entries|\\/100/).count(),0,'no 100-recipient UI limit is displayed');
     await context.close();
   }
-  console.log('Recipient paste E2E passed: real browser clipboard paste, import, normalization and chips for 100 and 150 recipients. No send request was made.');
+  console.log('Recipient E2E passed: real browser clipboard paste, unified recipient field, 100/150 address handling and AI review. No send request was made.');
 }finally{
   if(browser)await browser.close();
   await new Promise(resolveClose=>server.close(resolveClose));
