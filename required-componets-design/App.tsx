@@ -717,7 +717,7 @@ export default function App(){
     const merged=normalizeRecipientInput([...existing.emails,...incoming.emails].join(', '));
     if(merged.emails.length>100){setRecipientReport(incoming);setStatus('The To field is limited to 100 unique recipients. Remove some recipients before importing this list.');return;}
     setCompose(prev=>({...prev,to:merged.emails.join(', ')}));
-    setRecipientReport({...incoming,invalid:[...existing.invalid,...incoming.invalid],suggestions:[...existing.suggestions,...incoming.suggestions],original:[compose.to,sourceText].filter(Boolean).join('\\n'),duplicates:[...incoming.duplicates,...merged.duplicates]});
+    setRecipientReport({...incoming,invalid:[...existing.invalid,...incoming.invalid],suggestions:[...existing.suggestions,...incoming.suggestions],original:[compose.to,sourceText].filter(Boolean).join('\n'),duplicates:[...incoming.duplicates,...merged.duplicates]});
     setStatus(`Imported ${sourceLabel}: ${incoming.emails.length} valid, ${incoming.duplicates.length+merged.duplicates.length} duplicate(s) removed, ${incoming.invalid.length} invalid entry/entries excluded.`);
   }
   function importRecipientList(){importRecipientText(recipientPaste,'pasted text');}
