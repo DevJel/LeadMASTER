@@ -16,13 +16,13 @@ function cleanCandidate(raw) {
     .replace(/[>)}\]'".,:;!?”’]+$/, "").trim().toLowerCase();
 }
 function candidateTokens(text) {
-  const normalized = text.normalize("NFKC").replace(/[\\u00a0\\u1680\\u2000-\\u200a\\u202f\\u205f\\u3000\\uFEFF]/g, " ");
+  const normalized = text.normalize("NFKC").replace(/[\u00a0\u1680\u2000-\u200a\u202f\u205f\u3000\uFEFF]/g, " ");
   const malformed = [];
-  const safeText = normalized.replace(/(?<![a-z0-9.!#$%&'*+/=?^_`{|}~@-])([a-z0-9.!#$%&'*+/=?^_`{|}~-]+)[ \\t]+([a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9.-]+)/gi, (match) => {
+  const safeText = normalized.replace(/(?<![a-z0-9.!#$%&'*+/=?^_`{|}~@-])([a-z0-9.!#$%&'*+/=?^_`{|}~-]+)[ \t]+([a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9.-]+)/gi, (match) => {
     malformed.push(match);
     return " ";
   });
-  const tokens = safeText.split(/[\\s,;]+/u).map(raw => ({raw, value: cleanCandidate(raw)}))
+  const tokens = safeText.split(/[\s,;]+/u).map(raw => ({raw, value: cleanCandidate(raw)}))
     .filter(item => item.value && (item.value.includes("@") || /^[a-z0-9][a-z0-9._+-]*-[a-z0-9._+-]*$/i.test(item.value)));
   return {tokens,malformed};
 }
