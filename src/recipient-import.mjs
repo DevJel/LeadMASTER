@@ -1,5 +1,5 @@
 /** Conservative bulk recipient normalization. Never guesses or rewrites a mailbox identity. */
-const LOCAL=/^[a-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\\.[a-z0-9!#$%&'*+/=?^_`{|}~-]+)*$/i;
+const LOCAL=/^[a-z0-9!#$%&'*+/=?^_{|}~-]+(?:\.[a-z0-9!#$%&'*+/=?^_{|}~-]+)*$/i;
 const LABEL=/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i;
 function validMailbox(value){
   if(value.length>254)return false;
@@ -11,13 +11,13 @@ function validMailbox(value){
 /** Extract conservative ASCII mailbox addresses from arbitrary CSV or plain text. */
 export function extractRecipientEmails(text){
  if(typeof text!=='string')throw new TypeError('Expected text');
- const candidate=/[a-z0-9.!#$%&'*+/=?^`_{|}~-]+@[a-z0-9.-]+/gi;
+ const candidate=/[a-z0-9.!#$%&'*+/=?^_{|}~-]+@[a-z0-9.-]+/gi;
  const seen=new Set(),emails=[];
  for(const match of text.matchAll(candidate)){
   const before=match.index>0?text[match.index-1]:'';
   const end=match.index+match[0].length,after=text[end]||'';
-  if((before&&/[\\p{L}\\p{N}@]/u.test(before))||(after&&/[\\p{L}\\p{N}@_-]/u.test(after)))continue;
-  const value=match[0].replace(/\\.+$/,'').toLowerCase();
+  if((before&&/[\p{L}\p{N}@]/u.test(before))||(after&&/[\p{L}\p{N}@_-]/u.test(after)))continue;
+  const value=match[0].replace(/\.+$/,'').toLowerCase();
   if(!validMailbox(value))continue;
   if(!seen.has(value)){seen.add(value);emails.push(value)}
  }
@@ -29,10 +29,10 @@ export function extractRecipientEmails(text){
  */
 export function normalizeRecipientInput(text){
  if(typeof text!=='string')throw new TypeError('Expected text');
- const candidates=text.match(/[^\\s,;<>"]+@[^\\s,;<>"]*/g)||[];
+ const candidates=text.match(/[^\s,;<>"]+@[^\s,;<>"]*/g)||[];
  const emails=[],invalid=[],duplicates=[],seen=new Set();
  for(const raw of candidates){
-  const value=raw.replace(/^[("'\\[]+/,'').replace(/[),.;:!?\\]}'"]+$/,'').trim().toLowerCase();
+  const value=raw.replace(/^[("'[]+/,'').replace(/[),.;:!?]+'"]+$/,'').trim().toLowerCase();
   if(!validMailbox(value)){invalid.push(raw);continue;}
   if(seen.has(value)){duplicates.push(value);continue;}
   seen.add(value);emails.push(value);
