@@ -171,6 +171,51 @@ async function api(action:string, args:any, signal?:AbortSignal){
 }
 function uid(){ return Math.random().toString(36).slice(2,9) + Date.now().toString(36); }
 
+type RecipientField = 'to'|'cc'|'bcc';
+type RecipientSectionProps = {
+  to:string; cc:string; bcc:string; showCc:boolean;
+  onChange:(field:RecipientField,value:string)=>void;
+  onToggleCc:()=>void;
+  onImportFile:(file:File)=>void;
+  onAiCheck:()=>void;
+  aiLoading:boolean; aiMessage:string; fileName:string;
+};
+function normalizeRecipientsForCompose(raw:string){
+  const parsed=normalizeRecipientInput(raw);
+  const corrections=new Map(parsed.suggestions.map(item=>[normalizeRecipientInput(item.original).emails[0]||item.original.trim().toLowerCase(),item.suggested.toLowerCase()]));
+  const corrected=parsed.emails.map(email=>corrections.get(email)||email);
+  const final=normalizeRecipientInput(corrected.join(', '));
+  return {emails:final.emails,invalid:parsed.invalid,duplicates:[...parsed.duplicates,...final.duplicates],corrected:parsed.suggestions.length};
+}
+function RecipientSection({to,cc,bcc,showCc,onChange,onToggleCc,onImportFile,onAiCheck,aiLoading,aiMessage,fileName}:RecipientSectionProps){
+  const [scan,setScan]=useState<{valid:number;invalid:number;duplicates:number;corrected:number}|null>(null);
+  const commit=(field:RecipientField,raw:string)=>{
+    const result=normalizeRecipientsForCompose(raw);
+    onChange(field,result.emails.join(', '));
+    setScan({valid:result.emails.length,invalid:result.invalid.length,duplicates:result.duplicates.length,corrected:result.corrected});
+  };
+  const paste=(field:RecipientField,current:string,e:React.ClipboardEvent<HTMLTextAreaElement|HTMLInputElement>)=>{
+    e.preventDefault();
+    const incoming=e.clipboardData.getData('text');
+    commit(field,[current,incoming].filter(Boolean).join('\n'));
+  };
+  const field=(fieldName:RecipientField,label:string,value:string,placeholder:string)=>(
+    <label className="block text-[13px] font-medium">{label}
+      <textarea value={value} onChange={e=>onChange(fieldName,e.target.value)} onPaste={e=>paste(fieldName,value,e)} onBlur={e=>commit(fieldName,e.currentTarget.value)} rows={fieldName==='to'?3:2} placeholder={placeholder} aria-label={label+' recipients'} className="w-full mt-1 border border-[var(--border)] rounded-lg px-3 py-2 bg-[var(--surface)] outline-none resize-y text-[13px] focus:border-[var(--text)]"/>
+    </label>
+  );
+  return <section className="border border-[var(--border)] rounded-xl p-3" aria-label="Recipient validation">
+    <div className="flex flex-wrap items-center gap-2 justify-between mb-2"><h3 className="text-[13px] font-semibold">Recipients</h3><button type="button" onClick={onAiCheck} disabled={aiLoading||!normalizeRecipientsForCompose([to,cc,bcc].join('\n')).emails.length} className="inline-flex items-center gap-2 rounded-full border border-[var(--border)] px-3 py-1.5 text-[12px] font-medium disabled:opacity-50">{aiLoading?<><Spinner size={14}/> AI checking…</>:<><UniformIcon name="spark" size={14}/> AI check</>}</button></div>
+    {field('to','To',to,'Paste or enter one or more email addresses')}
+    <div className="mt-2 flex items-center justify-between gap-2"><button type="button" onClick={onToggleCc} className="text-[12px] underline">{showCc?'Hide Cc / Bcc':'Add Cc / Bcc'}</button><label className="text-[12px] underline cursor-pointer">Import file<input type="file" className="sr-only" accept=".csv,.txt,.md,.markdown,.tsv,.json,.html,.htm,.eml,.log,.vcf,text/plain,text/csv,application/json" onChange={e=>{const file=e.currentTarget.files?.[0];if(file)onImportFile(file);e.currentTarget.value='';}}/></label></div>
+    {showCc&&<div className="grid sm:grid-cols-2 gap-3 mt-3">{field('cc','Cc',cc,'Cc email addresses')}{field('bcc','Bcc',bcc,'Bcc email addresses')}</div>}
+    {fileName&&<p className="mt-2 text-[11px] text-[var(--text-3)]">Imported: {fileName}</p>}
+    {scan&&<p className="mt-2 text-[11px] text-[var(--text-3)]" role="status">{scan.valid} valid · {scan.corrected} common typo correction(s) · {scan.duplicates} duplicate(s) removed · {scan.invalid} invalid excluded</p>}
+    {aiMessage&&<div className="mt-2 rounded-lg bg-[var(--surface-2)] p-2 text-[12px]" role="status" aria-live="polite">{aiMessage}</div>}
+    <p className="mt-2 text-[11px] text-[var(--text-3)]">Pasted addresses are split, normalized and deduplicated automatically. Invalid entries are excluded. AI review checks the list for likely issues; it cannot verify mailbox ownership or delivery.</p>
+  </section>;
+}
+
 export default function App(){
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [mobileSidebar, setMobileSidebar] = useState(false);
@@ -308,10 +353,9 @@ export default function App(){
   const [reminderForm, setReminderForm] = useState({title:'', date:new Date().toISOString().slice(0,10), time:'09:00'});
   const [showNoteForm, setShowNoteForm] = useState(false);
   const [noteForm, setNoteForm] = useState({id:'', title:'', body:'', pinned:false});
-  const [newChip, setNewChip] = useState('');
-  const [recipientPaste,setRecipientPaste] = useState('');
   const [recipientFileName,setRecipientFileName] = useState('');
-  const [recipientReport,setRecipientReport] = useState<{emails:string[];invalid:string[];duplicates:string[];total:number;original?:string;suggestions?:{original:string;suggested:string}[]}|null>(null);
+  const [recipientAiLoading,setRecipientAiLoading] = useState(false);
+  const [recipientAiMessage,setRecipientAiMessage] = useState('');
   const [linkUrl, setLinkUrl] = useState('');
   const [showLinkInput, setShowLinkInput] = useState(false);
   const [templatePick, setTemplatePick] = useState('');
@@ -591,16 +635,14 @@ export default function App(){
 
   async function createRow(row:any){ return api("records.create", {collection:'leadmaster_messages', value:row, idempotency_key: row._key}); }
   async function handleSendOrDraft(kind:'sent'|'draft'){
-    if(kind==='sent'&&recipientReport?.invalid.length){setStatus('Review the invalid recipient entries below. Mark them reviewed or correct them before sending.');return;}
-    const ccParsed=normalizeRecipientInput(compose.cc),bccParsed=normalizeRecipientInput(compose.bcc);
+    const ccParsed=normalizeRecipientsForCompose(compose.cc),bccParsed=normalizeRecipientsForCompose(compose.bcc);
     if(kind==='sent'&&(ccParsed.invalid.length||bccParsed.invalid.length)){setStatus('Review invalid Cc/Bcc entries before sending.');return;}
     let toRecipients=compose.to.trim();
     if(kind==='sent'){
-      const normalized=normalizeRecipientInput(compose.to);
-      if(normalized.invalid.length){setRecipientReport(normalized);setStatus('Review the invalid recipient entries below, then clean the list before sending.');return;}
+      const normalized=normalizeRecipientsForCompose(compose.to);
       if(!normalized.emails.length){setStatus('Add at least one valid recipient before sending.');return;}
       toRecipients=normalized.emails.join(', ');
-      if(normalized.emails.length!==normalized.total){setCompose(prev=>({...prev,to:toRecipients}));setStatus('Duplicate recipients were removed before sending.');}
+      if(toRecipients!==compose.to)setCompose(prev=>({...prev,to:toRecipients}));
     }
     if(!compose.to.trim() && kind==='sent'){ setStatus('Add a recipient before sending.'); return; }
     if(!compose.subject.trim() && !compose.body.trim() && kind==='draft'){ setStatus('Draft is empty — add a subject or body first.'); return; }
@@ -708,24 +750,26 @@ export default function App(){
   function saveNoteForm(){ if(!noteForm.title.trim()){ setStatus('Give the note a title.'); return; } if(noteForm.id){ const next={title:noteForm.title, body:noteForm.body, pinned:noteForm.pinned}; setNotes(prev=>prev.map(x=>x.id===noteForm.id?{...x, ...next}:x)); const ex=notes.find(x=>x.id===noteForm.id); if(ex?.recordId) api("records.replace", {collection:'leadmaster_notes', id:ex.recordId, value:{...ex, ...next}}).catch(()=>setActionError(mapLeadMasterError('system').message)); setStatus('Note updated.'); } else { const item: NoteItem = {id:uid(), title:noteForm.title, body:noteForm.body, pinned:noteForm.pinned}; setNotes(prev=>[item, ...prev]); setStatus('Note added.'); (async()=>{ try{ const created = await api("records.create", {collection:'leadmaster_notes', value:item, idempotency_key:`leadmaster-note-${item.id}`}); if(created?.id) setNotes(prev=>prev.map(x=>x.id===item.id?{...x, recordId:created.id}:x)); }catch{ setActionError('Note saved here, but could not store it yet.'); } })(); } setShowNoteForm(false); setNoteForm({id:'', title:'', body:'', pinned:false}); }
   function togglePinNote(n:NoteItem){ const next={...n, pinned:!n.pinned}; setNotes(prev=>prev.map(x=>x.id===n.id?next:x)); if(n.recordId) api("records.replace", {collection:'leadmaster_notes', id:n.recordId, value:next}).catch(()=>setActionError(mapLeadMasterError('system').message)); }
   function deleteNote(n:NoteItem){requestConfirmation({title:'Delete this note?',message:'This note will be removed from your workspace.',itemLabel:n.title,confirmLabel:'Delete note'},async()=>{try{if(n.recordId)await api("records.delete",{collection:'leadmaster_notes',id:n.recordId});setNotes(prev=>prev.filter(x=>x.id!==n.id));setStatus('Note deleted.');}catch(e){setActionError(mapLeadMasterError(e).message);}});}
-  function addChip(){ const v=newChip.trim().replace(/,$/,''); if(!v) return; if(!isValidRecipientChip(v)){ setStatus(`“${v}” does not look like a valid email — use name@example.com.`); return; } setCompose(prev=>({...prev, to: prev.to.trim()? `${prev.to.replace(/,$/,'')}, ${v}` : v})); setNewChip(''); }
-  function importRecipientText(sourceText:string,sourceLabel='pasted text'){
-    const incoming=normalizeRecipientInput(sourceText);
-    const existing=normalizeRecipientInput(compose.to);
-    const merged=normalizeRecipientInput([...existing.emails,...incoming.emails].join(', '));
-    setCompose(prev=>({...prev,to:merged.emails.join(', ')}));
-    setRecipientReport({...incoming,invalid:[...existing.invalid,...incoming.invalid],suggestions:[...existing.suggestions,...incoming.suggestions],original:[compose.to,sourceText].filter(Boolean).join('\n'),duplicates:[...incoming.duplicates,...merged.duplicates]});
-    setStatus(`Imported ${sourceLabel}: ${incoming.emails.length} valid, ${incoming.duplicates.length+merged.duplicates.length} duplicate(s) removed, ${incoming.invalid.length} invalid entry/entries excluded.`);
+  function updateRecipientField(field:RecipientField,value:string){setCompose(prev=>({...prev,[field]:value}));}
+  async function checkRecipientsWithAI(){
+    const recipients=normalizeRecipientsForCompose([compose.to,compose.cc,compose.bcc].filter(Boolean).join('\n')).emails;
+    if(!recipients.length){setRecipientAiMessage('Add at least one valid recipient before running the AI check.');return;}
+    setRecipientAiLoading(true);setRecipientAiMessage('AI is reviewing address formatting, likely domain typos and duplicates…');
+    try{
+      const response=await fetch('/api/admin/assistant',{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify({messages:[{role:'user',content:'Review this email recipient list for likely formatting issues, obvious domain typos, and duplicates. Do not invent or replace an address with one not present or explicitly supported by a common typo mapping. Do not claim mailbox existence is verified. Return a concise checklist only. Recipients: '+recipients.join(', ')}]})});
+      const result=await response.json().catch(()=>({}));
+      if(!response.ok)throw new Error(result.error||'AI recipient check is unavailable.');
+      setRecipientAiMessage(String(result.reply||'AI review completed. Check the normalized recipient list before sending.'));
+    }catch(error){setRecipientAiMessage(error instanceof Error?error.message:'AI review could not be completed.');}
+    finally{setRecipientAiLoading(false);}
   }
-  function importRecipientList(){importRecipientText(recipientPaste,'pasted text');}
   async function importRecipientFile(file:File){
     const allowed=/\.(csv|txt|md|markdown|tsv|json|html?|eml|log|vcf)$/i;
     if(!allowed.test(file.name)){setStatus('Unsupported file. Choose CSV, TXT, MD, TSV, JSON, HTML, EML, LOG or VCF.');return;}
     if(file.size>1024*1024){setStatus('File is too large. Keep recipient import files under 1 MB.');return;}
-    try{const content=await file.text();setRecipientFileName(file.name);setRecipientPaste('');importRecipientText(content,file.name);}
+    try{const content=await file.text();const normalized=normalizeRecipientsForCompose(content);setRecipientFileName(file.name);setCompose(prev=>({...prev,to:normalizeRecipientsForCompose([prev.to,content].filter(Boolean).join('\n')).emails.join(', ')}));setStatus(`Imported ${file.name}: ${normalized.emails.length} valid address(es); duplicates removed and invalid entries excluded.`);}
     catch{setStatus('The selected file could not be read. Try exporting it as UTF-8 CSV or TXT.');}
   }
-  function removeChip(idx:number){ const chips=compose.to.split(',').map(s=>s.trim()).filter(Boolean); chips.splice(idx,1); setCompose(prev=>({...prev, to: chips.join(', ')})); }
   function insertTemplateIntoCompose(){ const t=templates.find(x=>x.id===templatePick); if(!t) return; setCompose(prev=>({...prev, subject:t.subject, body: t.body + (prev.body? `\n\n${prev.body}`:'')})); setStatus(`Template “${t.name}” inserted.`); }
   function insertLink(){ const url=linkUrl.trim(); if(!url) return; if(!/^(https?:\/\/|mailto:)/i.test(url)){setStatus('Enter a valid https:// or mailto: link.');return;} const safeUrl=url.replaceAll('&','&amp;').replaceAll('"','&quot;'); insertAtCursor(`<a href="${safeUrl}">${safeUrl}</a>`); setLinkUrl(''); setShowLinkInput(false); setStatus('Link inserted.'); }
   function insertList(){ insertAtCursor('<ul><li>List item</li></ul>'); setStatus('Bullet list inserted.'); }
@@ -955,29 +999,10 @@ export default function App(){
       <section className="bg-[var(--surface)] rounded-2xl gmail-shadow border border-[var(--border)] overflow-hidden">
         <div className="flex items-center gap-3 bg-[var(--surface-2)] px-4 py-3"><span className="w-9 h-9 rounded-full bg-[var(--text)] text-[var(--surface)] grid place-items-center"><UniformIcon name="compose" size={19}/></span><div><h2 className="text-[18px] font-medium leading-none">New Message</h2><p className="text-[12px] text-[var(--text-3)] mt-1">Dedicated Compose tab — full editor, templates, and schedule send.</p></div><span className="ml-auto text-[12px] px-2 py-1 rounded-full border border-[var(--border)]">{composeMode==='template'?'From template':'New'}</span></div>
         <div className="p-4 sm:p-5">
-          <div className="border border-[var(--border)] rounded-xl p-3">
-            <p className="text-[13px] font-medium mb-2">To <span className="text-[var(--text-3)] font-normal">— press Enter to add a recipient chip</span></p>
-            <div className="flex flex-wrap gap-1.5">
-              {compose.to.split(',').map(s=>s.trim()).filter(Boolean).map((chip, idx)=>(<span key={idx} className="inline-flex items-center gap-1 bg-[var(--text)] text-[var(--surface)] text-[13px] px-2.5 py-1 rounded-full max-w-full"><span className="truncate">{chip}</span><button onClick={()=>removeChip(idx)} aria-label={`Remove ${chip}`} className="font-bold">×</button></span>))}
-              <input value={newChip} onChange={e=>setNewChip(e.target.value)} onKeyDown={e=>{ if(e.key==='Enter'||e.key===','){ e.preventDefault(); addChip(); } }} placeholder="Add recipient email…" className="flex-1 min-w-[160px] outline-none bg-transparent text-[14px] py-1" aria-label="Add recipient chip"/>
-              <button onClick={addChip} className="px-3 py-1.5 rounded-full border border-[var(--border)] text-[13px]">Add</button>
-            </div>
-            <div className="mt-3 border-t border-[var(--border)] pt-3">
-              <div className="flex flex-wrap items-center justify-between gap-2"><label htmlFor="bulk-recipient-paste" className="text-[13px] font-medium">Paste recipient list</label><span className="text-[11px] text-[var(--text-3)]">CSV · comma · semicolon · new line</span></div>
-              <textarea id="bulk-recipient-paste" value={recipientPaste} onChange={e=>setRecipientPaste(e.target.value)} rows={3} placeholder={'Paste email addresses here…\nname@example.com, another@example.com'} className="w-full mt-2 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-[13px] outline-none focus:border-[var(--text)]" />
-              <div className="mt-2 flex flex-wrap items-center gap-2"><button type="button" onClick={importRecipientList} disabled={!recipientPaste.trim()} className="px-3 py-1.5 rounded-full bg-[var(--text)] text-[var(--surface)] text-[12px] font-medium disabled:opacity-40">Clean & add recipients</button><label className="px-3 py-1.5 rounded-full border border-[var(--border)] text-[12px] font-medium cursor-pointer">Import file<input type="file" className="sr-only" accept=".csv,.txt,.md,.markdown,.tsv,.json,.html,.htm,.eml,.log,.vcf,text/plain,text/csv,text/markdown,application/json" onChange={e=>{const file=e.currentTarget.files?.[0];if(file)void importRecipientFile(file);e.currentTarget.value='';}} /></label><span className="text-[11px] text-[var(--text-3)]">CSV, TXT, MD, TSV, JSON, HTML, EML, LOG, VCF · max 1 MB</span></div>
-              {recipientFileName&&<p className="mt-1 text-[11px] text-[var(--text-3)]">Last imported file: {recipientFileName}</p>}
-              {recipientReport&&<div className="mt-3 rounded-lg border border-[var(--border)] bg-[var(--surface-2)] p-3 text-[12px]" role="status">
-                <div className="flex flex-wrap gap-x-4 gap-y-1 font-medium"><span>{recipientReport.total} detected</span><span>{recipientReport.emails.length} unique valid</span><span>{recipientReport.duplicates.length} duplicates removed</span><span>{recipientReport.invalid.length} invalid excluded</span></div>
-                {recipientReport.invalid.length>0&&<div className="mt-2"><p className="text-[#9a4b20] break-words">Check these entries manually: {recipientReport.invalid.slice(0,10).join(', ')}{recipientReport.invalid.length>10?'…':''}</p><button type="button" className="mt-1 underline" onClick={()=>setRecipientReport(prev=>prev?({...prev,invalid:[]}):prev)}>Mark invalid entries reviewed (they will not be sent)</button></div>}
-                {recipientReport.suggestions?.map((suggestion,index)=><div key={index} className="mt-2 flex flex-wrap items-center gap-2 text-[12px]"><span className="text-blue-700">{suggestion.original} → {suggestion.suggested}</span><button type="button" className="underline" onClick={()=>{setCompose(prev=>{const original=normalizeRecipientInput(suggestion.original).emails[0];const kept=normalizeRecipientInput(prev.to).emails.filter(email=>email!==original);return {...prev,to:[...kept,suggestion.suggested].join(', ')};});setRecipientReport(prev=>prev?({...prev,invalid:prev.invalid.filter(x=>x!==suggestion.original),suggestions:prev.suggestions?.filter((_,i)=>i!==index)}):prev);}}>Apply correction</button></div>)}
-                {recipientReport.original&&<details className="mt-2"><summary className="cursor-pointer underline">Review original pasted input</summary><pre className="mt-2 max-h-32 overflow-auto whitespace-pre-wrap break-all rounded bg-[var(--surface)] p-2">{recipientReport.original}</pre></details>}
-                <p className="mt-1 text-[var(--text-3)]">Current To recipients: {normalizeRecipientInput(compose.to).emails.length}</p>
-              </div>}
-            </div>
-            <button onClick={()=>setCompose({...compose, showCc:!compose.showCc})} className="mt-2 text-[13px] underline underline-offset-2">{compose.showCc?'Hide Cc / Bcc':'Show Cc / Bcc'}</button>
-            {compose.showCc && <div className="grid sm:grid-cols-2 gap-3 mt-3"><label className="text-[13px]">Cc<input value={compose.cc} onChange={e=>setCompose({...compose, cc:e.target.value})} placeholder="Cc" className="w-full mt-1 border border-[var(--border)] rounded-lg px-3 py-2 bg-[var(--surface)] outline-none"/></label><label className="text-[13px]">Bcc<input value={compose.bcc} onChange={e=>setCompose({...compose, bcc:e.target.value})} placeholder="Bcc" className="w-full mt-1 border border-[var(--border)] rounded-lg px-3 py-2 bg-[var(--surface)] outline-none"/></label></div>}
-          </div>
+          <RecipientSection to={compose.to} cc={compose.cc} bcc={compose.bcc} showCc={compose.showCc}
+            onChange={updateRecipientField} onToggleCc={()=>setCompose(prev=>({...prev,showCc:!prev.showCc}))}
+            onImportFile={file=>void importRecipientFile(file)} onAiCheck={()=>void checkRecipientsWithAI()}
+            aiLoading={recipientAiLoading} aiMessage={recipientAiMessage} fileName={recipientFileName}/>
           <label className="block text-[13px] font-medium mt-4">Subject<input value={compose.subject} onChange={e=>setCompose({...compose, subject:e.target.value})} placeholder="Subject" className="w-full mt-1 border border-[var(--border)] rounded-lg px-3 py-2.5 bg-[var(--surface)] outline-none text-[15px]"/></label>
           <div className="mt-4 border border-[var(--border)] rounded-xl overflow-hidden">
             <div className="flex flex-wrap items-center gap-1 bg-[var(--surface-2)] px-2 py-2">
