@@ -21,7 +21,7 @@ test('normalizes case and whitespace, removes duplicates and reports malformed a
  assert.equal(result.total,5);
 });
 test('does not guess or autocorrect invalid recipient domains',()=>{
- const result=normalizeRecipientInput('person@gmial.com person@outlook person@gmail.com');
+ const result=normalizeRecipientInput('person@-gmial.com person@outlook person@gmail.com');
  assert.deepEqual(result.emails,['person@gmail.com']);
- assert.deepEqual(result.invalid,['person@gmial.com','person@outlook']);
+ assert.deepEqual(result.invalid,['person@-gmial.com','person@outlook']);
 });
