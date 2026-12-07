@@ -27,13 +27,10 @@ export function normalizeRecipientInput(text) {
   if (typeof text !== "string") throw new TypeError("Expected text");
   const tokens = candidateTokens(text), emails = [], invalid = [], duplicates = [], suggestions = [], seen = new Set();
   for (const {raw, value} of tokens) {
-    if (!isValidEmailAddress(value)) {
-      invalid.push(raw);
-      const at = value.lastIndexOf("@"), domain = value.slice(at + 1);
-      const common = {"gmial.com":"gmail.com","gmai.com":"gmail.com","yaho.com":"yahoo.com","outlok.com":"outlook.com","hotmial.com":"hotmail.com"};
-      if (at > 0 && common[domain]) suggestions.push({original:raw,suggested:value.slice(0,at+1)+common[domain]});
-      continue;
-    }
+    const at = value.lastIndexOf("@"), domain = value.slice(at + 1);
+    const common = {"gmial.com":"gmail.com","gmai.com":"gmail.com","yaho.com":"yahoo.com","outlok.com":"outlook.com","hotmial.com":"hotmail.com"};
+    if (at > 0 && common[domain]) suggestions.push({original:raw,suggested:value.slice(0,at+1)+common[domain]});
+    if (!isValidEmailAddress(value)) { invalid.push(raw); continue; }
     if (seen.has(value)) { duplicates.push(raw); continue; }
     seen.add(value); emails.push(value);
   }
