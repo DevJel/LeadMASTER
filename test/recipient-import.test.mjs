@@ -25,3 +25,21 @@ test('does not guess or autocorrect invalid recipient domains',()=>{
  assert.deepEqual(result.emails,['person@gmail.com']);
  assert.deepEqual(result.invalid,['person@-gmial.com','person@outlook']);
 });
+test('extracts recipients from Markdown mailto links and HTML mailto anchors',()=>{
+ const input='- [Jane](mailto:Jane@Example.com)\n<a href="mailto:bob@example.org">Bob</a>';
+ assert.deepEqual(extractRecipientEmails(input),['jane@example.com','bob@example.org']);
+ assert.deepEqual(normalizeRecipientInput(input).emails,['jane@example.com','bob@example.org']);
+});
+test('imports quoted CSV and TSV cells with header rows',()=>{
+ const input='Name,Email,Company\n"Doe, Jane",Jane@Example.com,Acme\nBob\tbob@example.org\tExample';
+ assert.deepEqual(extractRecipientEmails(input),['jane@example.com','bob@example.org']);
+});
+test('normalizes JSON, EML and plain-text lists',()=>{
+ const input='{"contacts":[{"email":"ONE@example.com"},{"email":"two@example.org"}]}\nTo: three@example.net';
+ assert.deepEqual(extractRecipientEmails(input),['one@example.com','two@example.org','three@example.net']);
+});
+test('keeps malformed double-at addresses visible for review',()=>{
+ const result=normalizeRecipientInput('valid@example.com broken@@example.com');
+ assert.deepEqual(result.emails,['valid@example.com']);
+ assert.deepEqual(result.invalid,['broken@@example.com']);
+});
