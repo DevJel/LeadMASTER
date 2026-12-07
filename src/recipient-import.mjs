@@ -8,7 +8,6 @@ function validMailbox(value){
   const local=value.slice(0,at),host=value.slice(at+1),parts=host.split('.');
   return local.length<=64&&LOCAL.test(local)&&parts.length>=2&&parts.every(x=>LABEL.test(x))&&/[a-z]/i.test(parts.at(-1));
 }
-/** Extract conservative ASCII mailbox addresses from arbitrary CSV or plain text. */
 export function extractRecipientEmails(text){
  if(typeof text!=='string')throw new TypeError('Expected text');
  const candidate=/[a-z0-9.!#$%&'*+/=?^_{|}~-]+@[a-z0-9.-]+/gi;
@@ -23,16 +22,12 @@ export function extractRecipientEmails(text){
  }
  return emails;
 }
-/**
- * Parse a pasted recipient list into safe normalized addresses and review buckets.
- * Supports comma, semicolon, whitespace, CSV text and display-name forms.
- */
 export function normalizeRecipientInput(text){
  if(typeof text!=='string')throw new TypeError('Expected text');
  const candidates=text.match(/[^\s,;<>"]+@[^\s,;<>"]*/g)||[];
  const emails=[],invalid=[],duplicates=[],seen=new Set();
  for(const raw of candidates){
-  const value=raw.replace(/^[("'[]+/,'').replace(/[),.;:!?]+'"]+$/,'').trim().toLowerCase();
+  const value=raw.replace(/^['"(]+/,'').replace(/[),.;:!?'"']+$/,'').trim().toLowerCase();
   if(!validMailbox(value)){invalid.push(raw);continue;}
   if(seen.has(value)){duplicates.push(value);continue;}
   seen.add(value);emails.push(value);
