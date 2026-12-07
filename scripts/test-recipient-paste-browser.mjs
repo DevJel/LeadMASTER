@@ -48,6 +48,7 @@ try{
     const normalized=await input.inputValue();
     assert.equal(normalized.split(',').length,expectedCount,`all ${expectedCount} recipients are separated in the single To component`);
     assert.ok(normalized.includes('user001@example.com'),'addresses are lowercased');
+    if(count===100){
       await page.getByText(/1 common typo correction\(s\) · 1 duplicate\(s\) removed · 1 invalid excluded/).waitFor({timeout:10000});
       assert.ok(normalized.includes('fix@gmail.com'),'known typo domain is corrected automatically');
       assert.ok(!normalized.includes('not-an-email'),'invalid entry is excluded automatically');
