@@ -177,8 +177,7 @@ type RecipientSectionProps = {
   onChange:(field:RecipientField,value:string)=>void;
   onToggleCc:()=>void;
   onImportFile:(file:File)=>void;
-  onAiCheck:()=>void;
-  aiLoading:boolean; aiMessage:string; fileName:string;
+  fileName:string;
 };
 function normalizeRecipientsForCompose(raw:string){
   const parsed=normalizeRecipientInput(raw);
@@ -187,7 +186,7 @@ function normalizeRecipientsForCompose(raw:string){
   const final=normalizeRecipientInput(corrected.join(', '));
   return {emails:final.emails,invalid:parsed.invalid,duplicates:[...parsed.duplicates,...final.duplicates],corrected:parsed.suggestions.length};
 }
-function RecipientSection({to,cc,bcc,showCc,onChange,onToggleCc,onImportFile,onAiCheck,aiLoading,aiMessage,fileName}:RecipientSectionProps){
+function RecipientSection({to,cc,bcc,showCc,onChange,onToggleCc,onImportFile,fileName}:RecipientSectionProps){
   const [scan,setScan]=useState<{valid:number;invalid:number;duplicates:number;corrected:number}|null>(null);
   const commit=(field:RecipientField,raw:string)=>{
     const result=normalizeRecipientsForCompose(raw);
@@ -205,14 +204,13 @@ function RecipientSection({to,cc,bcc,showCc,onChange,onToggleCc,onImportFile,onA
     </label>
   );
   return <section className="border border-[var(--border)] rounded-xl p-3" aria-label="Recipient validation">
-    <div className="flex flex-wrap items-center gap-2 justify-between mb-2"><h3 className="text-[13px] font-semibold">Recipients</h3><button type="button" onClick={onAiCheck} disabled={aiLoading||!normalizeRecipientsForCompose([to,cc,bcc].join('\n')).emails.length} className="inline-flex items-center gap-2 rounded-full border border-[var(--border)] px-3 py-1.5 text-[12px] font-medium disabled:opacity-50">{aiLoading?<><Spinner size={14}/> AI checking…</>:<><UniformIcon name="spark" size={14}/> AI check</>}</button></div>
+    <div className="flex flex-wrap items-center gap-2 justify-between mb-2"><h3 className="text-[13px] font-semibold">Recipients</h3><span className="text-[11px] text-[var(--text-3)]">Automatic validation</span></div>
     {field('to','To',to,'Paste or enter one or more email addresses')}
     <div className="mt-2 flex items-center justify-between gap-2"><button type="button" onClick={onToggleCc} className="text-[12px] underline">{showCc?'Hide Cc / Bcc':'Add Cc / Bcc'}</button><label className="text-[12px] underline cursor-pointer">Import file<input type="file" className="sr-only" accept=".csv,.txt,.md,.markdown,.tsv,.json,.html,.htm,.eml,.log,.vcf,text/plain,text/csv,application/json" onChange={e=>{const file=e.currentTarget.files?.[0];if(file)onImportFile(file);e.currentTarget.value='';}}/></label></div>
     {showCc&&<div className="grid sm:grid-cols-2 gap-3 mt-3">{field('cc','Cc',cc,'Cc email addresses')}{field('bcc','Bcc',bcc,'Bcc email addresses')}</div>}
     {fileName&&<p className="mt-2 text-[11px] text-[var(--text-3)]">Imported: {fileName}</p>}
     {scan&&<p className="mt-2 text-[11px] text-[var(--text-3)]" role="status">{scan.valid} valid · {scan.corrected} common typo correction(s) · {scan.duplicates} duplicate(s) removed · {scan.invalid} invalid excluded</p>}
-    {aiMessage&&<div className="mt-2 rounded-lg bg-[var(--surface-2)] p-2 text-[12px]" role="status" aria-live="polite">{aiMessage}</div>}
-    <p className="mt-2 text-[11px] text-[var(--text-3)]">Pasted addresses are split, normalized and deduplicated automatically. Invalid entries are excluded. AI review checks the list for likely issues; it cannot verify mailbox ownership or delivery.</p>
+    <p className="mt-2 text-[11px] text-[var(--text-3)]">Pasted addresses are split into separate entries, common domain typos are corrected, duplicates are removed, and invalid addresses are excluded automatically.</p>
   </section>;
 }
 
@@ -354,9 +352,6 @@ export default function App(){
   const [showNoteForm, setShowNoteForm] = useState(false);
   const [noteForm, setNoteForm] = useState({id:'', title:'', body:'', pinned:false});
   const [recipientFileName,setRecipientFileName] = useState('');
-  const [recipientAiLoading,setRecipientAiLoading] = useState(false);
-  const [recipientAiMessage,setRecipientAiMessage] = useState('');
-  const recipientAiRequestRef = useRef<AbortController|null>(null);
   const [linkUrl, setLinkUrl] = useState('');
   const [showLinkInput, setShowLinkInput] = useState(false);
   const [templatePick, setTemplatePick] = useState('');
@@ -752,62 +747,6 @@ export default function App(){
   function togglePinNote(n:NoteItem){ const next={...n, pinned:!n.pinned}; setNotes(prev=>prev.map(x=>x.id===n.id?next:x)); if(n.recordId) api("records.replace", {collection:'leadmaster_notes', id:n.recordId, value:next}).catch(()=>setActionError(mapLeadMasterError('system').message)); }
   function deleteNote(n:NoteItem){requestConfirmation({title:'Delete this note?',message:'This note will be removed from your workspace.',itemLabel:n.title,confirmLabel:'Delete note'},async()=>{try{if(n.recordId)await api("records.delete",{collection:'leadmaster_notes',id:n.recordId});setNotes(prev=>prev.filter(x=>x.id!==n.id));setStatus('Note deleted.');}catch(e){setActionError(mapLeadMasterError(e).message);}});}
   function updateRecipientField(field:RecipientField,value:string){setCompose(prev=>({...prev,[field]:value}));}
-  async function checkRecipientsWithAI(){
-    const recipients=normalizeRecipientsForCompose([compose.to,compose.cc,compose.bcc].filter(Boolean).join('\n')).emails;
-    if(!recipients.length){
-      setRecipientAiMessage('Add at least one valid recipient before running the AI check.');
-      return;
-    }
-
-    // Prevent overlapping requests and guarantee the loading state cannot hang forever.
-    recipientAiRequestRef.current?.abort();
-    const controller=new AbortController();
-    recipientAiRequestRef.current=controller;
-    let timedOut=false;
-    const timeoutId=window.setTimeout(()=>{timedOut=true;controller.abort();},30000);
-
-    setRecipientAiLoading(true);
-    setRecipientAiMessage('AI is reviewing address formatting, likely domain typos and duplicates…');
-    try{
-      const response=await fetch('/api/admin/assistant',{
-        method:'POST',
-        credentials:'same-origin',
-        cache:'no-store',
-        headers:{'content-type':'application/json'},
-        signal:controller.signal,
-        body:JSON.stringify({messages:[{role:'user',content:'This is a recipient-list-only review. Do not use mailbox tools or access inbox messages. Review the following already-normalized recipient list for formatting risks, suspicious domains and possible duplicates. Do not invent, rewrite or recommend a replacement address. Do not claim mailbox existence, ownership or delivery is verified. Return a concise checklist only. Recipients: '+recipients.join(', ')}]})
-      });
-      const result=await response.json().catch(()=>({}));
-      if(recipientAiRequestRef.current!==controller)return;
-      if(!response.ok){
-        const serverMessage=typeof result?.error==='string'?result.error:'';
-        if(response.status===401)throw new Error('Your LeadMASTER session has expired. Sign in again, then retry the AI check.');
-        if(response.status===403)throw new Error('AI recipient checking requires the configured LeadMASTER administrator account.');
-        if(response.status===429)throw new Error('The AI check rate limit was reached. Wait one minute and try again.');
-        if(response.status===503)throw new Error(serverMessage||'The AI service is temporarily unavailable. Your normalized recipient list is unchanged.');
-        throw new Error(serverMessage||`AI check failed (HTTP ${response.status}). Please retry.`);
-      }
-      if(typeof result?.reply!=='string'||!result.reply.trim()){
-        throw new Error('The AI service returned an empty result. Please retry the check.');
-      }
-      setRecipientAiMessage(result.reply.trim());
-    }catch(error){
-      if(recipientAiRequestRef.current!==controller)return;
-      if(timedOut){
-        setRecipientAiMessage('AI check timed out after 30 seconds. Your recipient list is unchanged; please try again.');
-      }else if(error instanceof Error&&error.name==='AbortError'){
-        setRecipientAiMessage('AI check was cancelled. Your recipient list is unchanged.');
-      }else{
-        setRecipientAiMessage(error instanceof Error?error.message:'AI recipient check could not be completed.');
-      }
-    }finally{
-      window.clearTimeout(timeoutId);
-      if(recipientAiRequestRef.current===controller){
-        recipientAiRequestRef.current=null;
-        setRecipientAiLoading(false);
-      }
-    }
-  }
     async function importRecipientFile(file:File){
     const allowed=/\.(csv|txt|md|markdown|tsv|json|html?|eml|log|vcf)$/i;
     if(!allowed.test(file.name)){setStatus('Unsupported file. Choose CSV, TXT, MD, TSV, JSON, HTML, EML, LOG or VCF.');return;}
@@ -1046,8 +985,7 @@ export default function App(){
         <div className="p-4 sm:p-5">
           <RecipientSection to={compose.to} cc={compose.cc} bcc={compose.bcc} showCc={compose.showCc}
             onChange={updateRecipientField} onToggleCc={()=>setCompose(prev=>({...prev,showCc:!prev.showCc}))}
-            onImportFile={file=>void importRecipientFile(file)} onAiCheck={()=>void checkRecipientsWithAI()}
-            aiLoading={recipientAiLoading} aiMessage={recipientAiMessage} fileName={recipientFileName}/>
+            onImportFile={file=>void importRecipientFile(file)} fileName={recipientFileName}/>
           <label className="block text-[13px] font-medium mt-4">Subject<input value={compose.subject} onChange={e=>setCompose({...compose, subject:e.target.value})} placeholder="Subject" className="w-full mt-1 border border-[var(--border)] rounded-lg px-3 py-2.5 bg-[var(--surface)] outline-none text-[15px]"/></label>
           <div className="mt-4 border border-[var(--border)] rounded-xl overflow-hidden">
             <div className="flex flex-wrap items-center gap-1 bg-[var(--surface-2)] px-2 py-2">
