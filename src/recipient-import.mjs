@@ -17,7 +17,7 @@ function cleanCandidate(raw) {
 }
 function candidateTokens(text) {
   return text.normalize("NFKC").replace(/[\u00a0\u1680\u2000-\u200a\u202f\u205f\u3000\uFEFF]/g, " ")
-    .split(/[\s,;]+/u).map(raw => ({raw, value: cleanCandidate(raw)})
+    .split(/[\s,;]+/u).map(raw => ({raw, value: cleanCandidate(raw)}))
     .filter(item => item.value && (item.value.includes("@") || /^[a-z0-9][a-z0-9._+-]*-[a-z0-9._+-]*$/i.test(item.value)));
 }
 export function extractRecipientEmails(text) {
