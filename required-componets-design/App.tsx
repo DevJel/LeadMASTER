@@ -311,7 +311,7 @@ export default function App(){
   const [newChip, setNewChip] = useState('');
   const [recipientPaste,setRecipientPaste] = useState('');
   const [recipientFileName,setRecipientFileName] = useState('');
-  const [recipientReport,setRecipientReport] = useState<{emails:string[];invalid:string[];duplicates:string[];total:number}|null>(null);
+  const [recipientReport,setRecipientReport] = useState<{emails:string[];invalid:string[];duplicates:string[];total:number;original?:string;suggestions?:{original:string;suggested:string}[]}|null>(null);
   const [linkUrl, setLinkUrl] = useState('');
   const [showLinkInput, setShowLinkInput] = useState(false);
   const [templatePick, setTemplatePick] = useState('');
@@ -591,6 +591,9 @@ export default function App(){
 
   async function createRow(row:any){ return api("records.create", {collection:'leadmaster_messages', value:row, idempotency_key: row._key}); }
   async function handleSendOrDraft(kind:'sent'|'draft'){
+    if(kind==='sent'&&recipientReport?.invalid.length){setStatus('Review the invalid recipient entries below. Mark them reviewed or correct them before sending.');return;}
+    const ccParsed=normalizeRecipientInput(compose.cc),bccParsed=normalizeRecipientInput(compose.bcc);
+    if(kind==='sent'&&(ccParsed.invalid.length||bccParsed.invalid.length)){setStatus('Review invalid Cc/Bcc entries before sending.');return;}
     let toRecipients=compose.to.trim();
     if(kind==='sent'){
       const normalized=normalizeRecipientInput(compose.to);
@@ -611,7 +614,7 @@ export default function App(){
         setStatus('Draft saved to your account.');
       }else{
         const body=compose.body||'';
-        const payload={to:toRecipients,cc:compose.cc,bcc:compose.bcc,subject:compose.subject.trim(),text:containsHtml(body)?body.replace(/<[^>]*>/g,' ').replace(/\\s+/g,' ').trim():body,html:body.trim()?composeHtmlBody(body):undefined,fromEmail:profileEmail||'hello@work.jelvan.pro',fromName:profileName||'LeadMASTER'};
+        const payload={to:toRecipients,cc:ccParsed.emails.join(', '),bcc:bccParsed.emails.join(', '),subject:compose.subject.trim(),text:containsHtml(body)?body.replace(/<[^>]*>/g,' ').replace(/\\s+/g,' ').trim():body,html:body.trim()?composeHtmlBody(body):undefined,fromEmail:profileEmail||'hello@work.jelvan.pro',fromName:profileName||'LeadMASTER'};
         const res=await fetch('/api/admin/send',{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify(payload)});
         const result=await res.json().catch(()=>({}));
         if(!res.ok) throw new Error(result.error||`Send request failed (${res.status})`);
@@ -714,10 +717,10 @@ export default function App(){
     const merged=normalizeRecipientInput([...existing.emails,...incoming.emails].join(', '));
     if(merged.emails.length>100){setRecipientReport(incoming);setStatus('The To field is limited to 100 unique recipients. Remove some recipients before importing this list.');return;}
     setCompose(prev=>({...prev,to:merged.emails.join(', ')}));
-    setRecipientReport({emails:incoming.emails,invalid:incoming.invalid,duplicates:[...incoming.duplicates,...merged.duplicates],total:incoming.total});
+    setRecipientReport({...incoming,invalid:[...existing.invalid,...incoming.invalid],suggestions:[...existing.suggestions,...incoming.suggestions],original:[compose.to,sourceText].filter(Boolean).join('\n'),duplicates:[...incoming.duplicates,...merged.duplicates]});
     setStatus(`Imported ${sourceLabel}: ${incoming.emails.length} valid, ${incoming.duplicates.length+merged.duplicates.length} duplicate(s) removed, ${incoming.invalid.length} invalid entry/entries excluded.`);
   }
-  function importRecipientList(){importRecipientText(recipientPaste,'pasted text');setRecipientPaste('');}
+  function importRecipientList(){importRecipientText(recipientPaste,'pasted text');}
   async function importRecipientFile(file:File){
     const allowed=/\.(csv|txt|md|markdown|tsv|json|html?|eml|log|vcf)$/i;
     if(!allowed.test(file.name)){setStatus('Unsupported file. Choose CSV, TXT, MD, TSV, JSON, HTML, EML, LOG or VCF.');return;}
@@ -969,8 +972,10 @@ export default function App(){
               {recipientFileName&&<p className="mt-1 text-[11px] text-[var(--text-3)]">Last imported file: {recipientFileName}</p>}
               <p className="mt-1 text-[11px] text-[var(--text-3)]">Trims spaces, lowercases addresses and removes duplicates. Invalid entries are excluded, never guessed. Syntax check only; mailbox existence is not verified.</p>
               {recipientReport&&<div className="mt-3 rounded-lg border border-[var(--border)] bg-[var(--surface-2)] p-3 text-[12px]" role="status">
-                <div className="flex flex-wrap gap-x-4 gap-y-1 font-medium"><span>{recipientReport.emails.length} valid</span><span>{recipientReport.duplicates.length} duplicates removed</span><span>{recipientReport.invalid.length} invalid excluded</span></div>
-                {recipientReport.invalid.length>0&&<p className="mt-2 text-[#9a4b20] break-words">Check these entries manually: {recipientReport.invalid.slice(0,10).join(', ')}{recipientReport.invalid.length>10?'…':''}</p>}
+                <div className="flex flex-wrap gap-x-4 gap-y-1 font-medium"><span>{recipientReport.total} detected</span><span>{recipientReport.emails.length} unique valid</span><span>{recipientReport.duplicates.length} duplicates removed</span><span>{recipientReport.invalid.length} invalid excluded</span></div>
+                {recipientReport.invalid.length>0&&<div className="mt-2"><p className="text-[#9a4b20] break-words">Check these entries manually: {recipientReport.invalid.slice(0,10).join(', ')}{recipientReport.invalid.length>10?'…':''}</p><button type="button" className="mt-1 underline" onClick={()=>setRecipientReport(prev=>prev?({...prev,invalid:[]}):prev)}>Mark invalid entries reviewed (they will not be sent)</button></div>}
+                {recipientReport.suggestions?.map((suggestion,index)=><div key={index} className="mt-2 flex flex-wrap items-center gap-2 text-[12px]"><span className="text-blue-700">{suggestion.original} → {suggestion.suggested}</span><button type="button" className="underline" onClick={()=>{setCompose(prev=>{const original=normalizeRecipientInput(suggestion.original).emails[0];const kept=normalizeRecipientInput(prev.to).emails.filter(email=>email!==original);return {...prev,to:[...kept,suggestion.suggested].join(', ')};});setRecipientReport(prev=>prev?({...prev,invalid:prev.invalid.filter(x=>x!==suggestion.original),suggestions:prev.suggestions?.filter((_,i)=>i!==index)}):prev);}}>Apply correction</button></div>)}
+                {recipientReport.original&&<details className="mt-2"><summary className="cursor-pointer underline">Review original pasted input</summary><pre className="mt-2 max-h-32 overflow-auto whitespace-pre-wrap break-all rounded bg-[var(--surface)] p-2">{recipientReport.original}</pre></details>}
                 <p className="mt-1 text-[var(--text-3)]">Current To recipients: {normalizeRecipientInput(compose.to).emails.length}/100</p>
               </div>}
             </div>

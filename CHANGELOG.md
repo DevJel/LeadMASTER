@@ -1,3 +1,12 @@
+## 2026-12-07 — Smart recipient validation (source change; release pending)
+
+- Share one conservative parser and syntax validator between the dashboard composer and authenticated send API for To, Cc, Bcc and Reply-To.
+- Parse mixed separators and wrappers; normalize case and Unicode whitespace; preserve original paste, malformed candidates and duplicate occurrences for review.
+- Keep common domain typo suggestions separate from accepted addresses and require an explicit user action to apply them. Do not rewrite provider dots or plus-addressing.
+- Block sending while imported To errors remain unreviewed; normalize Cc/Bcc before submission; backend rejects invalid addresses independently before queue insertion.
+- Add tests for the supplied 10-entry sample (5 unique valid, 2 duplicate occurrences, 3 invalid), mixed separators, 150 recipients, typo suggestions and internal whitespace.
+- Source and CI only until the full CI, desktop/Android clipboard acceptance and production deployment are verified. No live email was sent.
+
 ## 2026-12-07 — CI build conflict guard
 
 - Added a per-branch CI concurrency group so superseded dashboard/Worker builds are cancelled instead of running concurrently and racing to commit generated assets. The latest branch revision is the one eligible for final build verification.

@@ -1,4 +1,5 @@
 import { permanentlyDeleteInbound, restoreInbound } from "./src/inbound-deletion.mjs";
+import { parseRecipientList, isValidEmailAddress } from "./src/recipient-import.mjs";
 import { validSuppressionEmail } from "./src/suppression-validation.mjs";
 import { submitInOrder, writeBestEffort } from "./src/queue-submission.mjs";
 import { emailTemplatesRoute } from "./src/email-templates-api.mjs";
@@ -593,10 +594,9 @@ async function adminMailboxRoute(request,env,session){
  return json({error:"Not found"},404);
 }
 function parseOptionalAddressList(value){
- const values=Array.isArray(value)?value:(typeof value==="string"?value.split(/[\s,;]+/):[]);
- const normalized=[...new Set(values.map(x=>String(x||"").trim().toLowerCase()).filter(Boolean))];
- if(normalized.length>100||normalized.some(x=>x.length>254||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(x)))return null;
- return normalized;
+ if(value===undefined||value===null||value==="")return [];
+ const parsed=parseRecipientList(value,{max:100});
+ return parsed.ok?parsed.emails:null;
 }
 async function adminSendRoute(request,env,session){
  if(!session)return json({error:"Unauthorized"},401);
@@ -605,15 +605,15 @@ async function adminSendRoute(request,env,session){
  if(!sameOrigin(request))return json({error:"Invalid request"},403);
  if(!env.MAIL_SEND_QUEUE)return json({error:"Sending is temporarily unavailable"},503);
  let b;try{b=await readBoundedJson(request,1000000)}catch{return json({error:"Invalid request"},400)}
- const toList=Array.isArray(b.recipients)?b.recipients:(typeof b.to==="string"?b.to.split(/[\s,;]+/):[]);
- const recipients=[...new Set(toList.map(x=>String(x||"").trim().toLowerCase()).filter(Boolean))];
- if(!recipients.length||recipients.length>1000||recipients.some(x=>x.length>254||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(x)))return json({error:"Enter between 1 and 1,000 valid email addresses."},400);
+ const parsedTo=parseRecipientList(Array.isArray(b.recipients)?b.recipients:(typeof b.to==="string"?b.to:""),{max:1000});
+ const recipients=parsedTo.emails;
+ if(!recipients.length||!parsedTo.ok)return json({error:"Enter between 1 and 1,000 valid email addresses. Correct invalid entries before sending.",invalidCount:parsedTo.invalid.length,duplicateCount:parsedTo.duplicates.length},400);
  const from=String(b.fromEmail||"hello@work.jelvan.pro").trim().toLowerCase(),domain=from.split("@")[1]||"";
  const verifiedDomain=domain==="jelvan.pro"||domain.endsWith(".jelvan.pro")||domain==="operavaglobal.com"||domain.endsWith(".operavaglobal.com");
- if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(from)||!verifiedDomain)return json({error:"Choose a sender under a verified jelvan.pro or operavaglobal.com identity."},400);
+ if(!isValidEmailAddress(from)||!verifiedDomain)return json({error:"Choose a sender under a verified jelvan.pro or operavaglobal.com identity."},400);
  let cc=parseOptionalAddressList(b.cc),bcc=parseOptionalAddressList(b.bcc);
  const replyTo=String(b.replyTo||"").trim().toLowerCase();
- if(!cc||!bcc||(replyTo&&(replyTo.length>254||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(replyTo))))return json({error:"Check CC, BCC and Reply-To addresses. Use up to 100 valid addresses in CC and BCC."},400);
+ if(!cc||!bcc||(replyTo&&!isValidEmailAddress(replyTo)))return json({error:"Check CC, BCC and Reply-To addresses. Use up to 100 valid addresses in CC and BCC."},400);
  cc=cc.filter(x=>!recipients.includes(x));bcc=bcc.filter(x=>!recipients.includes(x)&&!cc.includes(x));
  if(recipients.length+cc.length+bcc.length>1000)return json({error:"A send can include up to 1,000 unique To, CC and BCC recipients."},400);
  if(recipients.length>1&&(cc.length||bcc.length))return json({error:"For separate messages to multiple To recipients, remove CC and BCC. To send copies, use one To recipient at a time."},400);
