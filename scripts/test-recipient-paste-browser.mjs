@@ -52,7 +52,7 @@ try{
       assert.ok(normalized.includes('fix@gmail.com'),'known typo domain is corrected automatically');
       assert.ok(!normalized.includes('not-an-email'),'invalid entry is excluded automatically');
     }
-    assert.equal(await page.getByText(/up to 100|100 entries|\\/100/).count(),0,'no 100-recipient UI limit is displayed');
+    assert.equal(await page.getByText(/up to 100|100 entries|100 per/i).count(),0,'no 100-recipient UI limit is displayed');
     await context.close();
   }
   console.log('Recipient E2E passed: real browser clipboard paste, automatic normalization, deduplication, typo correction and 100/150 address handling. No send request was made.');
