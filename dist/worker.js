@@ -46016,13 +46016,13 @@ async function requestDemoOtp(request, env) {
       "set-cookie": DEMO_CHALLENGE_COOKIE + "=" + id + "; Path=/; Max-Age=600; HttpOnly; Secure; SameSite=Strict"
     });
   } catch (error62) {
+    if (error62?.deliveryOutcome === "unknown") return json10({ next: "verify_email", delivery_status: "unknown", sentTo: otpEmail.replace(/^(.)[^@]*(@.*)$/, "$1***$2") }, 202, {
+      "set-cookie": DEMO_CHALLENGE_COOKIE + "=" + id + "; Path=/; Max-Age=600; HttpOnly; Secure; SameSite=Strict"
+    });
     try {
       await env.AUTH_DB.prepare("DELETE FROM demo_auth_challenges WHERE id=?").bind(id).run();
     } catch {
     }
-    if (error62?.deliveryOutcome === "unknown") return json10({ next: "verify_email", delivery_status: "unknown", sentTo: otpEmail.replace(/^(.)[^@]*(@.*)$/, "$1***$2") }, 202, {
-      "set-cookie": DEMO_CHALLENGE_COOKIE + "=" + id + "; Path=/; Max-Age=600; HttpOnly; Secure; SameSite=Strict"
-    });
     return json10({ error: "We could not send the demo verification code. Check the email address and try again." }, 503);
   }
 }
@@ -46198,9 +46198,10 @@ async function login(request, env) {
   const ipLimit = await enforceAuthRateLimit(env, "auth:login:ip:" + await sha2562(clientIp), 30, 15 * 60 * 1e3);
   if (ipLimit) return ipLimit;
   const identity = typeof body.identity === "string" ? body.identity.trim().toLowerCase() : "";
+  const adminEmail = await configuredAdminEmail(env);
   const demoEmailValue = await secret2(env.DEMO_EMAIL);
   const demoEmail = typeof demoEmailValue === "string" ? demoEmailValue.trim().toLowerCase() : "";
-  if (demoEmail && identity === demoEmail) {
+  if (demoEmail && identity === demoEmail && demoEmail !== adminEmail) {
     if (!await verifyLoginTurnstile(body.turnstileToken, env, "login")) return json10({ error: "Security verification failed. Complete the Cloudflare check and try again." }, 403);
     const demoLimit = await enforceAuthRateLimit(env, "auth:demo:login:ip:" + await sha2562(clientIp), 20, 15 * 60 * 1e3);
     if (demoLimit) return demoLimit;
@@ -46212,7 +46213,6 @@ async function login(request, env) {
       "set-cookie": DEMO_PREAUTH_COOKIE + "=" + preAuth + "; Path=/; Max-Age=900; HttpOnly; Secure; SameSite=Strict"
     });
   }
-  const adminEmail = await configuredAdminEmail(env);
   if (!adminEmail || identity !== adminEmail) return json10({ error: "Unable to sign in. Check the registered email and password." }, 401);
   if (!await verifyLoginTurnstile(body.turnstileToken, env, "login")) return json10({ error: "Security verification failed. Complete the Cloudflare check and try again." }, 403);
   const accountLimit = await enforceAuthRateLimit(env, "auth:login:account:" + await sha2562(adminEmail), 20, 15 * 60 * 1e3);
