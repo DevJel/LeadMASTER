@@ -46087,13 +46087,17 @@ async function verifyDemoOtp(request, env) {
   try {
     result = await env.AUTH_DB.batch([
       env.AUTH_DB.prepare("INSERT INTO auth_sessions (token_hash,email,created_at,expires_at,revoked_at) SELECT ?,?,?,?,NULL WHERE EXISTS (SELECT 1 FROM demo_auth_challenges WHERE id=? AND code_hash=? AND attempts<5 AND expires_at>?)").bind(tokenHash, row.demo_email, now, expires, id, row.code_hash, now),
-      env.AUTH_DB.prepare("DELETE FROM demo_auth_challenges WHERE id=? AND code_hash=? AND attempts<5 AND expires_at>?").bind(id, row.code_hash, now),
-      env.AUTH_DB.prepare("INSERT INTO demo_login_audit (id,demo_email,event,ip,user_agent,created_at) VALUES (?,?, 'verified',?,?,?)").bind(randomToken(18), row.demo_email, ip, (request.headers.get("User-Agent") || "").slice(0, 300), now)
+      env.AUTH_DB.prepare("DELETE FROM demo_auth_challenges WHERE id=? AND code_hash=? AND attempts<5 AND expires_at>?").bind(id, row.code_hash, now)
     ]);
   } catch {
     return authCapacityResponse();
   }
   if ((result?.[0]?.meta?.changes || 0) !== 1 || (result?.[1]?.meta?.changes || 0) !== 1) return json10({ error: "This code is no longer active. Request a new demo sign-in code." }, 401);
+  try {
+    await env.AUTH_DB.prepare("INSERT INTO demo_login_audit (id,demo_email,event,ip,user_agent,created_at) VALUES (?,?, 'verified',?,?,?)").bind(randomToken(18), row.demo_email, ip, (request.headers.get("User-Agent") || "").slice(0, 300), now).run();
+  } catch {
+    console.error("DEMO_OTP_VERIFY_AUDIT_WRITE_FAILED");
+  }
   const response = json10({ authenticated: true }, 200, {
     "set-cookie": SESSION_COOKIE + "=" + token2 + "; Path=/; Max-Age=" + SESSION_COOKIE_MAX_AGE + "; HttpOnly; Secure; SameSite=Strict"
   });
