@@ -136,3 +136,6 @@
 .login-privacy-label .privacy-mark{display:inline-flex;align-items:center;color:#777}
 .login-security-label .lock-mark{width:14px;height:14px;justify-content:center;flex:none}
 .login-privacy-label svg,.login-security-label svg{display:block;width:14px;height:14px}
+
+/* Demo visitor verification step shares the existing responsive sign-in card. */
+#visitor-step .sub{margin-bottom:24px}#otp-destination{color:#171717;font-weight:650;overflow-wrap:anywhere}#visitor-step .field{margin-bottom:16px}
