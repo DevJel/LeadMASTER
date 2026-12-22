@@ -38,8 +38,19 @@
           <button id="login-button" class="primary" type="submit" disabled>Log in</button>
         </form>
       </div>
+      <div id="visitor-step" hidden>
+        <h2>About your visit</h2><p class="sub">Tell us who is accessing the demo and choose where your one-time verification code should be sent.</p>
+        <form id="visitor-form">
+          <div class="field"><label for="visitor-name">Your name</label><input id="visitor-name" name="visitorName" autocomplete="name" required minlength="2" maxlength="80" placeholder="Enter your full name"></div>
+          <div class="field"><label for="visitor-email">Your email address</label><input id="visitor-email" name="visitorEmail" type="email" autocomplete="email" required maxlength="254" placeholder="you@example.com"></div>
+          <div class="field"><label for="otp-email">Send the OTP to</label><input id="otp-email" name="otpEmail" type="email" autocomplete="email" required maxlength="254" placeholder="Where should we send your code?"></div>
+          <p id="visitor-error" class="error" role="alert" hidden></p>
+          <button id="visitor-button" class="primary" type="submit">Send verification code</button>
+        </form>
+        <button id="visitor-back-button" type="button" class="back">← Back to log in</button>
+      </div>
       <div id="otp-step" hidden>
-        <h2>Check your email</h2><p class="sub">Enter the six-digit code from the most recent email. It expires after 10 minutes; requesting another code invalidates the previous one.</p>
+        <h2>Check your email</h2><p class="sub">Enter the six-digit code sent to <strong id="otp-destination">your registered email</strong>. It expires after 10 minutes.</p>
         <form id="otp-form"><div class="field"><label for="code">Verification code</label><input id="code" name="code" autocomplete="one-time-code" inputmode="numeric" pattern="[0-9]{6}" minlength="6" maxlength="6" required placeholder="Enter 6-digit code"></div><p id="otp-error" class="error" role="alert" hidden></p><button id="otp-button" class="primary" type="submit">Verify and continue</button></form>
         <button id="back-button" type="button" class="back">← Back to log in</button>
       </div>
