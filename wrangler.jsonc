@@ -73,6 +73,16 @@
       "binding": "CF_API_TOKEN",
       "store_id": "e4c5eeca43e24f1fa21e6f808180e0dc",
       "secret_name": "CF_API_TOKEN"
+    },
+    {
+      "binding": "DEMO_EMAIL",
+      "store_id": "e4c5eeca43e24f1fa21e6f808180e0dc",
+      "secret_name": "DEMO_EMAIL"
+    },
+    {
+      "binding": "DEMO_PASSWORD",
+      "store_id": "e4c5eeca43e24f1fa21e6f808180e0dc",
+      "secret_name": "DEMO_PASSWORD"
     }
   ],
   "observability": {
