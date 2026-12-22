@@ -28,6 +28,8 @@ const HOSTNAME = "leadmaster.jelvan.pro";
 const UPSTREAM = "https://leadmaster-preview.projects-public-portfolio.workers.dev";
 const CHALLENGE_COOKIE = "lm_turnstile";
 const SESSION_COOKIE = "lm_session";
+const DEMO_PREAUTH_COOKIE = "lm_demo_pre_auth";
+const DEMO_CHALLENGE_COOKIE = "lm_demo_challenge";
 // Persistent browser/mobile login: remains valid across app restarts until
 // explicit sign-out or the 180-day inactivity/security expiry.
 const SESSION_TTL_MS = 180 * 24 * 60 * 60 * 1000;
@@ -115,6 +117,116 @@ async function challengeCookieValid(request, env) {
   if (!key) return false;
   return equal(await hmac(key, exp), signature);
 }
+
+async function demoPreAuthCookie(env) {
+  const key = await secret(env.SESSION_SECRET);
+  if (!key) throw new Error("Demo sign-in is not configured");
+  const exp = Math.floor(Date.now() / 1000) + 15 * 60;
+  const nonce = randomToken(18);
+  const payload = exp + "." + nonce;
+  return payload + "." + await hmac(key, "demo-preauth:" + payload);
+}
+async function validDemoPreAuth(request, env) {
+  const value = cookieValue(request, DEMO_PREAUTH_COOKIE);
+  const parts = value.split(".");
+  if (parts.length !== 3 || !/^\d+$/.test(parts[0]) || Number(parts[0]) < Math.floor(Date.now()/1000) ||
+      Number(parts[0]) > Math.floor(Date.now()/1000) + 15 * 60 || !/^[A-Za-z0-9_-]{20,}$/.test(parts[1])) return false;
+  const key = await secret(env.SESSION_SECRET);
+  return Boolean(key) && equal(await hmac(key, "demo-preauth:" + parts[0] + "." + parts[1]), parts[2]);
+}
+function validEmail(value) {
+  return typeof value === "string" && value.length <= 254 && /^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]{2,}$/.test(value);
+}
+async function requestDemoOtp(request, env) {
+  if (request.method !== "POST") return json({error:"Method not allowed"},405,{allow:"POST"});
+  if (!sameOrigin(request)) return json({error:"Invalid request"},403);
+  if (!(await validDemoPreAuth(request,env))) return json({error:"Demo sign-in expired. Return to login and try again."},401);
+  let body;
+  try { body = await readJson(request,5000); } catch { return json({error:"Enter your visitor information and OTP destination."},400); }
+  const visitorName = typeof body.visitorName === "string" ? body.visitorName.trim().replace(/\s+/g," ").slice(0,80) : "";
+  const visitorEmail = typeof body.visitorEmail === "string" ? body.visitorEmail.trim().toLowerCase() : "";
+  const otpEmail = typeof body.otpEmail === "string" ? body.otpEmail.trim().toLowerCase() : "";
+  if (!/^[A-Za-z][A-Za-z .'-]{1,79}$/.test(visitorName)) return json({error:"Enter your name using 2 to 80 characters."},400);
+  if (!validEmail(visitorEmail)) return json({error:"Enter a valid visitor email address."},400);
+  if (!validEmail(otpEmail)) return json({error:"Enter a valid email address to receive your OTP."},400);
+  const demoEmailValue = await secret(env.DEMO_EMAIL);
+  const demoEmail = typeof demoEmailValue === "string" ? demoEmailValue.trim().toLowerCase() : "";
+  const sessionSecret = await secret(env.SESSION_SECRET);
+  if (!validEmail(demoEmail) || !sessionSecret) return json({error:"Demo sign-in is not configured. Contact the administrator."},503);
+  const ip = request.headers.get("CF-Connecting-IP") || "unknown";
+  const limited = await enforceAuthRateLimit(env,"auth:demo:otp:ip:"+await sha256(ip),10,15*60*1000);
+  if (limited) return limited;
+  const code = String(crypto.getRandomValues(new Uint32Array(1))[0] % 1000000).padStart(6,"0");
+  const id = randomToken(24);
+  const now = Date.now();
+  const codeHash = await hmac(sessionSecret,"demo-otp:"+id+":"+code);
+  try {
+    await env.AUTH_DB.prepare(
+      "INSERT INTO demo_auth_challenges (id,demo_email,visitor_name,visitor_email,otp_email,code_hash,created_at,expires_at,attempts) VALUES (?,?,?,?,?,?,?,?,0)"
+    ).bind(id,demoEmail,visitorName,visitorEmail,otpEmail,codeHash,now,now+10*60*1000).run();
+    const html = await renderEmailTemplate("/email-otpformat.html",{
+      USER_NAME:visitorName,OTP_CODE:code,EXPIRY_MINUTES:"10"
+    });
+    await sendThroughEmailCoordinator(env,{
+      id,messageId:id,to:otpEmail,fromName:"LeadMASTER",
+      subject:"Your LeadMASTER demo sign-in code",
+      text:"Your LeadMASTER demo verification code is "+code+". It expires in 10 minutes. If you did not request this code, you can ignore this email.",
+      html
+    });
+    await env.AUTH_DB.prepare(
+      "INSERT INTO demo_login_audit (id,demo_email,visitor_name,visitor_email,otp_email,event,ip,user_agent,created_at) VALUES (?,?,?,?,?,'otp_sent',?,?,?)"
+    ).bind(randomToken(18),demoEmail,visitorName,visitorEmail,otpEmail,ip,(request.headers.get("User-Agent")||"").slice(0,300),now).run();
+    return json({next:"verify_email",sentTo:otpEmail.replace(/^(.)[^@]*(@.*)$/,"$1***$2")},200,{
+      "set-cookie":DEMO_CHALLENGE_COOKIE+"="+id+"; Path=/; Max-Age=600; HttpOnly; Secure; SameSite=Strict"
+    });
+  } catch (error) {
+    try { await env.AUTH_DB.prepare("DELETE FROM demo_auth_challenges WHERE id=?").bind(id).run(); } catch {}
+    if (error?.deliveryOutcome === "unknown") return json({next:"verify_email",delivery_status:"unknown",sentTo:otpEmail.replace(/^(.)[^@]*(@.*)$/,"$1***$2")},202,{
+      "set-cookie":DEMO_CHALLENGE_COOKIE+"="+id+"; Path=/; Max-Age=600; HttpOnly; Secure; SameSite=Strict"
+    });
+    return json({error:"We could not send the demo verification code. Check the email address and try again."},503);
+  }
+}
+async function verifyDemoOtp(request,env) {
+  if (request.method !== "POST") return json({error:"Method not allowed"},405,{allow:"POST"});
+  if (!sameOrigin(request)) return json({error:"Invalid request"},403);
+  const id = cookieValue(request,DEMO_CHALLENGE_COOKIE);
+  if (!/^[A-Za-z0-9_-]{24,64}$/.test(id)) return json({error:"No active demo verification. Return to login and request a new code."},401);
+  let body;
+  try { body=await readJson(request,2000); } catch { return json({error:"Enter the six-digit verification code."},400); }
+  const code=typeof body.code==="string"?body.code.replace(/[^0-9]/g,"").slice(0,6):"";
+  if (!/^\d{6}$/.test(code)) return json({error:"Enter the six-digit code from the latest email."},400);
+  const ip=request.headers.get("CF-Connecting-IP")||"unknown";
+  const limited=await enforceAuthRateLimit(env,"auth:demo:verify:ip:"+await sha256(ip),20,15*60*1000);
+  if(limited)return limited;
+  let row;
+  try { row=await env.AUTH_DB.prepare("SELECT id,demo_email,code_hash,expires_at,attempts FROM demo_auth_challenges WHERE id=?").bind(id).first(); }
+  catch { return authCapacityResponse(); }
+  if(!row)return json({error:"No active demo code was found. Return to login and request a new one."},401);
+  if(row.expires_at<=Date.now())return json({error:"This code has expired. Return to login and request a new one."},401);
+  if(row.attempts>=5)return json({error:"Too many incorrect codes. Request a new demo sign-in code."},429);
+  const sessionSecret=await secret(env.SESSION_SECRET);
+  if(!sessionSecret)return json({error:"Sign-in verification is temporarily unavailable."},503);
+  const candidate=await hmac(sessionSecret,"demo-otp:"+id+":"+code);
+  if(!equal(candidate,row.code_hash)){
+    await env.AUTH_DB.prepare("UPDATE demo_auth_challenges SET attempts=attempts+1 WHERE id=? AND attempts<5").bind(id).run();
+    return json({error:"That code does not match the latest email. Check all six digits and try again."},401);
+  }
+  const token=randomToken(32),tokenHash=await sha256(token),now=Date.now(),expires=now+SESSION_TTL_MS;
+  let result;
+  try {
+    result=await env.AUTH_DB.batch([
+      env.AUTH_DB.prepare("INSERT INTO auth_sessions (token_hash,email,created_at,expires_at,revoked_at) SELECT ?,?,?,?,NULL WHERE EXISTS (SELECT 1 FROM demo_auth_challenges WHERE id=? AND code_hash=? AND attempts<5 AND expires_at>?)").bind(tokenHash,row.demo_email,now,expires,id,row.code_hash,now),
+      env.AUTH_DB.prepare("DELETE FROM demo_auth_challenges WHERE id=? AND code_hash=? AND attempts<5 AND expires_at>?").bind(id,row.code_hash,now),
+      env.AUTH_DB.prepare("INSERT INTO demo_login_audit (id,demo_email,event,ip,user_agent,created_at) VALUES (?,?, 'verified',?,?,?)").bind(randomToken(18),row.demo_email,ip,(request.headers.get("User-Agent")||"").slice(0,300),now)
+    ]);
+  } catch { return authCapacityResponse(); }
+  if((result?.[0]?.meta?.changes||0)!==1||(result?.[1]?.meta?.changes||0)!==1)return json({error:"This code is no longer active. Request a new demo sign-in code."},401);
+  return json({authenticated:true},200,{
+    "set-cookie":SESSION_COOKIE+"="+token+"; Path=/; Max-Age="+SESSION_COOKIE_MAX_AGE+"; HttpOnly; Secure; SameSite=Strict"
+  });
+}
+
 async function renderEmailTemplate(path, replacements) {
   const templates = {
     "/email-otpformat.html": emailOtpTemplate,
@@ -243,6 +355,20 @@ async function login(request, env) {
   const ipLimit = await enforceAuthRateLimit(env, "auth:login:ip:" + await sha256(clientIp), 30, 15 * 60 * 1000);
   if (ipLimit) return ipLimit;
   const identity = typeof body.identity === "string" ? body.identity.trim().toLowerCase() : "";
+  const demoEmailValue = await secret(env.DEMO_EMAIL);
+  const demoEmail = typeof demoEmailValue === "string" ? demoEmailValue.trim().toLowerCase() : "";
+  if (demoEmail && identity === demoEmail) {
+    if (!(await verifyLoginTurnstile(body.turnstileToken, env, "login"))) return json({ error: "Security verification failed. Complete the Cloudflare check and try again." }, 403);
+    const demoLimit = await enforceAuthRateLimit(env, "auth:demo:login:ip:" + await sha256(clientIp), 20, 15 * 60 * 1000);
+    if (demoLimit) return demoLimit;
+    const demoPassword = await secret(env.DEMO_PASSWORD);
+    const sessionSecret = await secret(env.SESSION_SECRET);
+    if (!demoPassword || !sessionSecret || !(await passwordMatches(body.password, demoPassword))) return json({ error: "Unable to sign in. Check the demo email and password." }, 401);
+    const preAuth = await demoPreAuthCookie(env);
+    return json({ next: "demo_visitor" }, 200, {
+      "set-cookie": DEMO_PREAUTH_COOKIE + "=" + preAuth + "; Path=/; Max-Age=900; HttpOnly; Secure; SameSite=Strict"
+    });
+  }
   const adminEmail = await configuredAdminEmail(env);
   if (!adminEmail || identity !== adminEmail) return json({ error: "Unable to sign in. Check the registered email and password." }, 401);
   if (!(await verifyLoginTurnstile(body.turnstileToken, env, "login"))) return json({ error: "Security verification failed. Complete the Cloudflare check and try again." }, 403);
@@ -285,6 +411,11 @@ async function login(request, env) {
   return json({ next: "verify_email" });
 }
 async function verifyOtp(request, env, ctx) {
+  const demoChallengeId = cookieValue(request, DEMO_CHALLENGE_COOKIE);
+  if (demoChallengeId) {
+    try { const activeDemo = await env.AUTH_DB.prepare("SELECT id FROM demo_auth_challenges WHERE id=?").bind(demoChallengeId).first(); if (activeDemo) return verifyDemoOtp(request, env); }
+    catch { return authCapacityResponse(); }
+  }
   if (request.method !== "POST") return json({ error: "Method not allowed" }, 405, { allow: "POST" });
   if (!sameOrigin(request)) return json({ error: "Invalid request" }, 403);
   let body;
@@ -806,6 +937,7 @@ async function handle(request, env, ctx) {
   if (url.pathname.startsWith("/api/v1/")) return json({ error: "Account-specific endpoint required. Use the API base URL shown in your LeadMASTER account." }, 404);
     if (url.pathname === "/api/auth/config") return authConfig(request, env);
   if (url.pathname === "/api/auth/login") return login(request, env);
+  if (url.pathname === "/api/auth/demo/request-otp") return requestDemoOtp(request, env);
   if (url.pathname === "/api/auth/verify") return verifyOtp(request, env, ctx);
   if (url.pathname === "/api/auth/logout") return logout(request, env);
   if (url.pathname === "/api/auth/session" && request.method === "GET") {
