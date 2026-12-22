@@ -45989,6 +45989,7 @@ async function requestDemoOtp(request, env) {
   if (limited) return limited;
   const code = String(crypto.getRandomValues(new Uint32Array(1))[0] % 1e6).padStart(6, "0");
   const id = randomToken(24);
+  const messageId = crypto.randomUUID();
   const now = Date.now();
   const codeHash = await hmac(sessionSecret, "demo-otp:" + id + ":" + code);
   try {
@@ -46001,8 +46002,8 @@ async function requestDemoOtp(request, env) {
       EXPIRY_MINUTES: "10"
     });
     await sendThroughEmailCoordinator(env, {
-      id,
-      messageId: id,
+      id: messageId,
+      messageId,
       to: otpEmail,
       fromName: "LeadMASTER",
       subject: "Your LeadMASTER demo sign-in code",
