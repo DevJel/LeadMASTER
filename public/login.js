@@ -1,7 +1,8 @@
 'use strict';
 (() => {
   const $ = id => document.getElementById(id);
-  const loginButton=$('login-button'), otpButton=$('otp-button');
+  const loginButton=$('login-button'), otpButton=$('otp-button'), visitorButton=$('visitor-button');
+  let demoFlow=false;
   let widgetId, turnstileReady=false, busy=false;
   function error(id,message){const el=$(id); el.textContent=message;el.hidden=!message;}
   function setBusy(button, value, label){busy=value;button.disabled=value;button.textContent=value?'Please wait…':label;}
@@ -25,11 +26,30 @@
       const token=window.turnstile.getResponse(widgetId);if(!token)throw Error();
       const res=await request('/api/auth/login',{method:'POST',body:JSON.stringify({identity:$('identity').value.trim(),password:$('password').value,turnstileToken:token})});
       if(!res.ok){const body=await res.json().catch(()=>({}));const message=typeof body.error==='string'?body.error:res.status===429?'Too many sign-in attempts. Please wait before trying again.':res.status===403?'Cloudflare security verification failed. Complete the check again.':res.status===503?'Email verification is temporarily unavailable. Please try again shortly.':res.status===401?'Unable to sign in. Check the registered email and password.':'Sign-in service is temporarily unavailable. Please try again.';error('login-error',message);return;}
-      const body=await res.json(); if(body.next!=='verify_email')throw Error();
-      $('password').value='';$('login-step').hidden=true;$('otp-step').hidden=false;$('code').focus();
+      const body=await res.json();
+      $('password').value='';
+      if(body.next==='demo_visitor'){demoFlow=true;$('login-step').hidden=true;$('visitor-step').hidden=false;$('visitor-name').focus();return;}
+      if(body.next!=='verify_email')throw Error();
+      $('otp-destination').textContent='your registered email';$('login-step').hidden=true;$('otp-step').hidden=false;$('code').focus();
     }catch(err){error('login-error',err?.name==='AbortError'?'The sign-in request timed out. Check your connection and retry.':'Could not reach the sign-in service. Check your connection and retry.');}
     finally{busy=false;loginButton.textContent='Log in';turnstileReady=false;loginButton.disabled=true;if(window.turnstile&&widgetId!==undefined)window.turnstile.reset(widgetId);}
   });
+  $('visitor-form').addEventListener('submit',async event=>{
+    event.preventDefault();if(busy)return;error('visitor-error','');setBusy(visitorButton,true,'Send verification code');
+    try{
+      const res=await request('/api/auth/demo/request-otp',{method:'POST',body:JSON.stringify({
+        visitorName:$('visitor-name').value.trim(),
+        visitorEmail:$('visitor-email').value.trim(),
+        otpEmail:$('otp-email').value.trim()
+      })});
+      const body=await res.json().catch(()=>({}));
+      if(!res.ok){error('visitor-error',typeof body.error==='string'?body.error:'Could not request a verification code. Please try again.');return;}
+      $('otp-destination').textContent=body.sentTo||'the email address you entered';
+      $('visitor-step').hidden=true;$('otp-step').hidden=false;$('code').focus();
+    }catch(err){error('visitor-error',err?.name==='AbortError'?'The request timed out. Check your connection and retry.':'Could not reach the sign-in service. Check your connection and retry.');}
+    finally{setBusy(visitorButton,false,'Send verification code');}
+  });
+  $('visitor-back-button').addEventListener('click',()=>{if(busy)return;error('visitor-error','');$('visitor-step').hidden=true;$('login-step').hidden=false;$('identity').focus();});
   $('code').addEventListener('input',()=>{$('code').value=$('code').value.replace(/[^0-9]/g,'').slice(0,6);});
   $('otp-form').addEventListener('submit',async event=>{
     event.preventDefault();if(busy)return;error('otp-error','');const code=$('code').value.replace(/[^0-9]/g,'').slice(0,6);$('code').value=code;
@@ -42,6 +62,6 @@
     }catch(err){error('otp-error',err?.name==='AbortError'?'The verification request timed out. Check your connection and retry with the latest code.':'Could not reach the verification service. Check your connection, then retry with the latest code.');}
     finally{setBusy(otpButton,false,'Verify and continue');}
   });
-  $('back-button').addEventListener('click',()=>{if(busy)return;$('code').value='';error('otp-error','');$('otp-step').hidden=true;$('login-step').hidden=false;$('identity').focus();});
+  $('back-button').addEventListener('click',()=>{if(busy)return;$('code').value='';error('otp-error','');$('otp-step').hidden=true;if(demoFlow){$('visitor-step').hidden=false;$('visitor-name').focus();}else{$('login-step').hidden=false;$('identity').focus();}});
   initialize();
 })();
