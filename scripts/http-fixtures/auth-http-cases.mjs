@@ -211,7 +211,7 @@ test('demo visitor OTP uses the shared coordinator and remains verifiable when a
   const otpResponse=await worker.fetch(new Request(origin+'/api/auth/demo/request-otp',{method:'POST',headers:{Origin:origin,Cookie:'lm_demo_pre_auth='+preAuth,'content-type':'application/json'},body:JSON.stringify({visitorName:'Demo Visitor',visitorEmail:'visitor@example.test',otpEmail:'destination@example.test'})}),env);
   assert.equal(otpResponse.status,200);assert.equal((await otpResponse.json()).sentTo,'d***@example.test');
   assert.equal(delivered.length,1);assert.match(delivered[0].messageId,/^[0-9a-f-]{36}$/i);assert.equal(delivered[0].id,delivered[0].messageId);
-  const code=delivered[0].text.match(/verification code is (\\d{6})\\./)?.[1];assert.ok(code);
+  const code=delivered[0].text.match(/verification code is (\d{6})\./)?.[1];assert.ok(code);
   assert.ok(delivered[0].html.includes('>'+code+'</div>'));
   const challengeCookie=(otpResponse.headers.get('set-cookie')||'').match(/lm_demo_challenge=([^;]+)/)?.[1];assert.ok(challengeCookie);
   assert.equal(sql.prepare('SELECT COUNT(*) n FROM demo_auth_challenges').get().n,1);
