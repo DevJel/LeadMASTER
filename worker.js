@@ -222,9 +222,12 @@ async function verifyDemoOtp(request,env) {
     ]);
   } catch { return authCapacityResponse(); }
   if((result?.[0]?.meta?.changes||0)!==1||(result?.[1]?.meta?.changes||0)!==1)return json({error:"This code is no longer active. Request a new demo sign-in code."},401);
-  return json({authenticated:true},200,{
+  const response = json({authenticated:true},200,{
     "set-cookie":SESSION_COOKIE+"="+token+"; Path=/; Max-Age="+SESSION_COOKIE_MAX_AGE+"; HttpOnly; Secure; SameSite=Strict"
   });
+  response.headers.append("set-cookie",DEMO_CHALLENGE_COOKIE+"=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Strict");
+  response.headers.append("set-cookie",DEMO_PREAUTH_COOKIE+"=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Strict");
+  return response;
 }
 
 async function renderEmailTemplate(path, replacements) {
