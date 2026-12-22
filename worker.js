@@ -158,6 +158,7 @@ async function requestDemoOtp(request, env) {
   if (limited) return limited;
   const code = String(crypto.getRandomValues(new Uint32Array(1))[0] % 1000000).padStart(6,"0");
   const id = randomToken(24);
+  const messageId = crypto.randomUUID();
   const now = Date.now();
   const codeHash = await hmac(sessionSecret,"demo-otp:"+id+":"+code);
   try {
@@ -168,7 +169,7 @@ async function requestDemoOtp(request, env) {
       USER_NAME:visitorName,OTP_CODE:code,EXPIRY_MINUTES:"10"
     });
     await sendThroughEmailCoordinator(env,{
-      id,messageId:id,to:otpEmail,fromName:"LeadMASTER",
+      id:messageId,messageId,to:otpEmail,fromName:"LeadMASTER",
       subject:"Your LeadMASTER demo sign-in code",
       text:"Your LeadMASTER demo verification code is "+code+". It expires in 10 minutes. If you did not request this code, you can ignore this email.",
       html
