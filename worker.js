@@ -143,7 +143,7 @@ async function requestDemoOtp(request, env) {
   if (!(await validDemoPreAuth(request,env))) return json({error:"Demo sign-in expired. Return to login and try again."},401);
   let body;
   try { body = await readJson(request,5000); } catch { return json({error:"Enter your visitor information and OTP destination."},400); }
-  const visitorName = typeof body.visitorName === "string" ? body.visitorName.trim().replace(/\s+/g," ").slice(0,80) : "";
+  const visitorName = typeof body.visitorName === "string" ? body.visitorName.trim().replace(/\\s+/g," ").slice(0,80) : "";
   const visitorEmail = typeof body.visitorEmail === "string" ? body.visitorEmail.trim().toLowerCase() : "";
   const otpEmail = typeof body.otpEmail === "string" ? body.otpEmail.trim().toLowerCase() : "";
   if (!/^[A-Za-z][A-Za-z .'-]{1,79}$/.test(visitorName)) return json({error:"Enter your name using 2 to 80 characters."},400);
@@ -165,28 +165,54 @@ async function requestDemoOtp(request, env) {
     await env.AUTH_DB.prepare(
       "INSERT INTO demo_auth_challenges (id,demo_email,visitor_name,visitor_email,otp_email,code_hash,created_at,expires_at,attempts) VALUES (?,?,?,?,?,?,?,?,0)"
     ).bind(id,demoEmail,visitorName,visitorEmail,otpEmail,codeHash,now,now+10*60*1000).run();
-    const html = await renderEmailTemplate("/email-otpformat.html",{
+  } catch {
+    return json({error:"We could not prepare your demo verification. Please try again."},503);
+  }
+
+  const writeAudit = async event => {
+    try {
+      await env.AUTH_DB.prepare(
+        "INSERT INTO demo_login_audit (id,demo_email,visitor_name,visitor_email,otp_email,event,ip,user_agent,created_at) VALUES (?,?,?,?,?,?,?,?,?)"
+      ).bind(randomToken(18),demoEmail,visitorName,visitorEmail,otpEmail,event,ip,(request.headers.get("User-Agent")||"").slice(0,300),Date.now()).run();
+    } catch {
+      // Audit persistence is secondary: it must never invalidate a usable OTP.
+      console.error("DEMO_OTP_AUDIT_WRITE_FAILED");
+    }
+  };
+
+  let html;
+  try {
+    html = await renderEmailTemplate("/email-otpformat.html",{
       USER_NAME:visitorName,OTP_CODE:code,EXPIRY_MINUTES:"10"
     });
+  } catch {
+    try { await env.AUTH_DB.prepare("DELETE FROM demo_auth_challenges WHERE id=?").bind(id).run(); } catch {}
+    return json({error:"The verification email could not be prepared. Please try again."},503);
+  }
+
+  try {
     await sendThroughEmailCoordinator(env,{
       id:messageId,messageId,to:otpEmail,fromName:"LeadMASTER",
       subject:"Your LeadMASTER demo sign-in code",
-      text:"Your LeadMASTER demo verification code is "+code+". It expires in 10 minutes. If you did not request this code, you can ignore this email.",
+      text:"Your LeadMASTER verification code is "+code+". It expires in 10 minutes. If you did not request this code, you can ignore this email.",
       html
     });
-    await env.AUTH_DB.prepare(
-      "INSERT INTO demo_login_audit (id,demo_email,visitor_name,visitor_email,otp_email,event,ip,user_agent,created_at) VALUES (?,?,?,?,?,'otp_sent',?,?,?)"
-    ).bind(randomToken(18),demoEmail,visitorName,visitorEmail,otpEmail,ip,(request.headers.get("User-Agent")||"").slice(0,300),now).run();
-    return json({next:"verify_email",sentTo:otpEmail.replace(/^(.)[^@]*(@.*)$/,"$1***$2")},200,{
-      "set-cookie":DEMO_CHALLENGE_COOKIE+"="+id+"; Path=/; Max-Age=600; HttpOnly; Secure; SameSite=Strict"
-    });
   } catch (error) {
-    if (error?.deliveryOutcome === "unknown") return json({next:"verify_email",delivery_status:"unknown",sentTo:otpEmail.replace(/^(.)[^@]*(@.*)$/,"$1***$2")},202,{
-      "set-cookie":DEMO_CHALLENGE_COOKIE+"="+id+"; Path=/; Max-Age=600; HttpOnly; Secure; SameSite=Strict"
-    });
+    if (error?.deliveryOutcome === "unknown") {
+      await writeAudit("otp_delivery_unknown");
+      return json({next:"verify_email",delivery_status:"unknown",sentTo:otpEmail.replace(/^(.)[^@]*(@.*)$/,"$1***$2")},202,{
+        "set-cookie":DEMO_CHALLENGE_COOKIE+"="+id+"; Path=/; Max-Age=600; HttpOnly; Secure; SameSite=Strict"
+      });
+    }
     try { await env.AUTH_DB.prepare("DELETE FROM demo_auth_challenges WHERE id=?").bind(id).run(); } catch {}
     return json({error:"We could not send the demo verification code. Check the email address and try again."},503);
   }
+
+  // SMTP accepted the message. Audit failure must not delete the matching OTP.
+  await writeAudit("otp_sent");
+  return json({next:"verify_email",sentTo:otpEmail.replace(/^(.)[^@]*(@.*)$/,"$1***$2")},200,{
+    "set-cookie":DEMO_CHALLENGE_COOKIE+"="+id+"; Path=/; Max-Age=600; HttpOnly; Secure; SameSite=Strict"
+  });
 }
 async function verifyDemoOtp(request,env) {
   if (request.method !== "POST") return json({error:"Method not allowed"},405,{allow:"POST"});
